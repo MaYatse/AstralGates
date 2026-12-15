@@ -1,15 +1,40 @@
-using AstralGates;
+namespace AstralGates;
 
-switch (args)
+internal static class Program
 {
-    case []:
-        await new GameLoop().Start();
-        break;
-    case ["--gif", ..]:
-        Environment.ExitCode = await GifRenderCommand.RunAsync(args);
-        break;
-    default:
-        Console.Error.WriteLine($"Usage: AstralGates [{GifRenderCommand.Usage}]");
-        Environment.ExitCode = 2;
-        break;
+    private const string Usage = $"""
+        Usage: AstralGates [--console | --lxui [width height] | {GifRenderCommand.Usage}]
+          --console               Interactive terminal (default, F9 statistics, F10 toggle overlay)
+          --lxui [width height]   Open a scene preview in LXUI (default 960x540)
+          --gif                   Export an animated GIF
+          --help, -h              Show this help
+        """;
+
+    [STAThread]
+    public static async Task<int> Main(string[] args)
+    {
+        switch (args)
+        {
+            case []:
+            case ["--console"]:
+                await new GameLoop().Start();
+                return 0;
+            case ["--lxui"]:
+                LXRenderer.Run(960, 540);
+                return 0;
+            case ["--lxui", var w, var h] when int.TryParse(w, out int width)
+                && int.TryParse(h, out int height) && width > 0 && height > 0
+                && (long)width * height <= Array.MaxLength / 4:
+                LXRenderer.Run(width, height);
+                return 0;
+            case ["--gif", ..]:
+                return await GifRenderCommand.RunAsync(args);
+            case ["--help" or "-h"]:
+                await Console.Out.WriteLineAsync(Usage);
+                return 0;
+            default:
+                await Console.Error.WriteLineAsync(Usage);
+                return 2;
+        }
+    }
 }

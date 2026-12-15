@@ -1,10 +1,13 @@
 using System.Numerics;
+using HybridSdfEngine.Acceleration;
 
 namespace HybridSdfEngine.SDF.Objects;
 
 /// <summary>A closed cylinder centered at Position, along local Y. Height is the full height.</summary>
-public sealed class SdfCylinder : SdfPrimitive, IRayIntersectable
+public sealed class SdfCylinder : SdfPrimitive, IRayIntersectable, IBoundedObject
 {
+    public Aabb GetBounds() => WorldBounds(new(Radius, Height * 0.5f, Radius));
+
     public float Radius { get; }
     public float Height { get; }
 

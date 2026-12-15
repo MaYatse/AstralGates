@@ -19,7 +19,16 @@ public abstract class RayRendererBase : IRayRenderer
 
     private readonly DirectLightingEvaluator _lighting;
 
-    public SceneTracer Tracer { get; }
+    public SceneTracer Tracer { get; private set; }
+
+    /// <summary>Switch snapshots between frames without losing renderer settings.</summary>
+    public virtual void BindTracer(SceneTracer tracer)
+    {
+        ArgumentNullException.ThrowIfNull(tracer);
+        if (Tracer.InFrame || tracer.InFrame) throw new InvalidOperationException("Finish rendering before rebinding.");
+        Tracer = tracer;
+    }
+
     public bool ShadowsEnabled { get; set; } = true;
     public bool TransparentShadowsEnabled { get; set; } = true;
 
@@ -58,12 +67,9 @@ public abstract class RayRendererBase : IRayRenderer
         int maxLightSamples = int.MaxValue, int maxLights = int.MaxValue) =>
         _lighting.Evaluate(surface, context, point, transparentShadows, maxLightSamples, maxLights);
 
-    protected bool HasTransmissiveSurfaces()
-    {
-        foreach (ISdfObject obj in Tracer.Scene.ObjectSpan)
-            if (obj.Material?.MayTransmitShadows == true) return true;
-        return false;
-    }
+    public IDisposable PrepareFrame(SceneChanges changes = SceneChanges.All) => Tracer.PrepareFrame(changes);
+
+    protected bool HasTransmissiveSurfaces() => Tracer.HasTransmission;
 
     protected internal static MaterialSample Surface(ISdfObject obj, Vector3 point, out Vector3 normal)
     {

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Numerics;
+using HybridSdfEngine.SDF;
 using HybridSdfEngine.Export;
 using HybridSdfEngine.Render;
 
@@ -22,15 +24,18 @@ internal static class GifRenderCommand
             var options = Parse(args);
             await using var writer = new GifWriter(options.Output, options.Width, options.Height,
                 options.Fps, options.Overwrite);
-            var pipeline = new RenderPipeline { Angle = 1f };
-            var shader = new Shader(options.Width, options.Height, pipeline.ShDr);
+            var demo = new DemoScene { Angle = 1f };
+            var pipeline = new RenderPipeline(demo);
+            var shader = new Shader(options.Width, options.Height, pipeline.RenderPixel);
             float deltaTime = 1f / options.Fps;
             Console.WriteLine($"Rendering {options.Frames} frames at {options.Width}x{options.Height}, {options.Fps} FPS...");
             for (int frame = 0; frame < options.Frames; frame++)
             {
                 cancellation.Token.ThrowIfCancellationRequested();
-                pipeline.UpdateScene(deltaTime);
-                var pixels = shader.RenderWithGammaSsaa4();
+                demo.Update(deltaTime);
+                Vector3[] pixels;
+                using (pipeline.PrepareFrame(SceneChanges.Transform))
+                    pixels = shader.RenderWithGammaSsaa4();
                 await writer.WriteFrameAsync(pixels, cancellation.Token);
                 if ((frame + 1) % options.Fps == 0 || frame + 1 == options.Frames)
                     Console.WriteLine($"Frames: {frame + 1}/{options.Frames}");
@@ -41,12 +46,12 @@ internal static class GifRenderCommand
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("GIF export canceled. No incomplete GIF was published.");
+            await Console.Error.WriteLineAsync("GIF export canceled. No incomplete GIF was published.");
             return 130;
         }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidOperationException or FormatException or OverflowException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"GIF export failed: {error.Message}");
+            await Console.Error.WriteLineAsync($"GIF export failed: {error.Message}");
             return 1;
         }
         finally

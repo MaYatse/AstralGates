@@ -15,4 +15,8 @@
     <ProjectReference Include="..\HybridSdfEngine\HybridSdfEngine.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Checks" />
+  </ItemGroup>
+
 </Project>

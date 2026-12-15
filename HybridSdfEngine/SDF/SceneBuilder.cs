@@ -18,6 +18,9 @@ public sealed class SceneBuilder
         Lights.AddRange(scene.Lights);
     }
 
-    /// <summary>Create a new membership snapshot. Recreate its tracer and renderers after membership changes.</summary>
+    /// <summary>Snapshot with a declared moving subset for transform-only updates.</summary>
+    public Scene Build(IEnumerable<ISdfObject> dynamicObjects) => new(Objects, Lights, dynamicObjects);
+
+    /// <summary>Create a new membership snapshot. Bind it between frames.</summary>
     public Scene Build() => new(Objects, Lights);
 }

@@ -1,12 +1,15 @@
 ﻿using System.Numerics;
+using HybridSdfEngine.Acceleration;
 
 using HybridSdfEngine.Materials;
 using HybridSdfEngine.Textures;
 
 namespace HybridSdfEngine.SDF.Objects;
 
-public class SdfBox(Vector3 position, Vector3 scale) : IRayIntersectable
+public class SdfBox(Vector3 position, Vector3 scale) : IRayIntersectable, IBoundedObject
 {
+    public Aabb GetBounds() => Aabb.Oriented(_position, scale, _rotation);
+
     public IMaterial? Material { get; set; }
     private Vector3 _position = position;
     private Quaternion _rotation = Quaternion.Identity;

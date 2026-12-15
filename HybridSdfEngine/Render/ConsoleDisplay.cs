@@ -147,6 +147,21 @@ public sealed class ConsoleDisplay : IDisposable
         }
     }
 
+    /// <summary>Copy a rectangle of packed 0xRRGGBB pixels over the scaled color frame before Render.</summary>
+    public void OverlayRgb(int x, int y, int width, int height, ReadOnlySpan<int> pixels)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_hasPendingFrame || !_colored)
+            throw new InvalidOperationException("Prepare a color frame before applying an overlay.");
+        if (pixels.Length != PixelCount(width, height))
+            throw new ArgumentException("Overlay dimensions must match its pixel count.", nameof(pixels));
+        if (x < 0 || x > _width - width) throw new ArgumentOutOfRangeException(nameof(x));
+        if (y < 0 || y > _height - height) throw new ArgumentOutOfRangeException(nameof(y));
+
+        for (int row = 0; row < height; row++)
+            pixels.Slice(row * width, width).CopyTo(_pending.AsSpan((y + row) * _width + x, width));
+    }
+
     private void Prepare(int width, int height, int count, bool colored)
     {
         if (_pending.Length < count) Array.Resize(ref _pending, count);

@@ -35,7 +35,7 @@ public sealed class DemoScene
         ], [_sun]);
 #else
         Scene = new Scene([_box, _sphere, CreateFloor()],
-            [new PointLight(new(2, 5, -3), new(1), 10)]);
+            [new PointLight(new(2, 5, -3), new(1), 10)], dynamicObjects: [_box, _sphere]);
 #endif
     }
 
@@ -46,8 +46,10 @@ public sealed class DemoScene
         if (!ReferenceEquals(renderer.Tracer.Scene, Scene))
             throw new ArgumentException("Renderer must use this demo scene.", nameof(renderer));
         Vector3 position = new(0, 5, -3);
-        foreach (ISdfObject receiver in Scene.Objects)
-            renderer.BakeEnvironmentFor(receiver, position, resolution, sampleCount);
+        // Moving receivers share the static floor capture. The floor keeps its own map.
+        renderer.BakeProbes([position], [_sphere, _box], resolution, sampleCount);
+        foreach (var floor in Scene.Objects.OfType<SdfPlane>())
+            renderer.BakeEnvironmentFor(floor, position, resolution, sampleCount);
     }
 
     private static SdfBox CreateBox()

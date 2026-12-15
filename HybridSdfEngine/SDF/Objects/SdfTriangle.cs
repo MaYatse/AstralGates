@@ -1,10 +1,15 @@
 using System.Numerics;
+using HybridSdfEngine.Acceleration;
 
 namespace HybridSdfEngine.SDF.Objects;
 
 /// <summary>A zero-thickness triangle with local vertices. DistanceTo is unsigned; winding defines its normal.</summary>
-public sealed class SdfTriangle : SdfPrimitive, IRayIntersectable
+public sealed class SdfTriangle : SdfPrimitive, IRayIntersectable, IBoundedObject
 {
+    public Aabb GetBounds() => new(
+        Vector3.Min(ToWorldPoint(A), Vector3.Min(ToWorldPoint(B), ToWorldPoint(C))),
+        Vector3.Max(ToWorldPoint(A), Vector3.Max(ToWorldPoint(B), ToWorldPoint(C))));
+
     private readonly Vector3 _ab, _ac, _normal, _tangent;
     private readonly double _aa, _abac, _cc, _denominator;
     public Vector3 A { get; }

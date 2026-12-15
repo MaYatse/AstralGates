@@ -37,30 +37,17 @@ internal static class EnvironmentSampling
     public static Vector3 SampleCube(Vector3[] pixels, int size, Vector3 direction)
     {
         Vector3 absolute = Vector3.Abs(direction);
-        int face;
-        float u, v, major;
-        if (absolute.X >= absolute.Y && absolute.X >= absolute.Z)
-        {
-            face = direction.X >= 0 ? 0 : 1;
-            major = absolute.X;
-            u = direction.X >= 0 ? -direction.Z : direction.Z;
-            v = -direction.Y;
-        }
-        else if (absolute.Y >= absolute.Z)
-        {
-            face = direction.Y >= 0 ? 2 : 3;
-            major = absolute.Y;
-            u = direction.X;
-            v = direction.Y >= 0 ? direction.Z : -direction.Z;
-        }
-        else
-        {
-            face = direction.Z >= 0 ? 4 : 5;
-            major = absolute.Z;
-            u = direction.Z >= 0 ? direction.X : -direction.X;
-            v = -direction.Y;
-        }
+        var (face, u, v, major) = Project(direction, absolute);
         return Bilinear(pixels, size, face * size * size, (u / major + 1) * 0.5f, (v / major + 1) * 0.5f);
+    }
+
+    private static (int Face, float U, float V, float Major) Project(Vector3 dir, Vector3 abs)
+    {
+        if (abs.X >= abs.Y && abs.X >= abs.Z)
+            return dir.X >= 0 ? (0, -dir.Z, -dir.Y, abs.X) : (1, dir.Z, -dir.Y, abs.X);
+        if (abs.Y >= abs.Z)
+            return dir.Y >= 0 ? (2, dir.X, dir.Z, abs.Y) : (3, dir.X, -dir.Z, abs.Y);
+        return dir.Z >= 0 ? (4, dir.X, -dir.Y, abs.Z) : (5, -dir.X, -dir.Y, abs.Z);
     }
 
     public static Vector3 Bilinear(Vector3[] pixels, int size, int offset, float u, float v)

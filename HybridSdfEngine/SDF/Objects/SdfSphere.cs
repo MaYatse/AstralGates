@@ -1,12 +1,15 @@
 ﻿using System.Numerics;
+using HybridSdfEngine.Acceleration;
 
 using HybridSdfEngine.Materials;
 using HybridSdfEngine.Textures;
 
 namespace HybridSdfEngine.SDF.Objects;
 
-public class SdfSphere(Vector3 position, float radius) : IRayIntersectable
+public class SdfSphere(Vector3 position, float radius) : IRayIntersectable, IBoundedObject
 {
+    public Aabb GetBounds() => new(_position - new Vector3(radius), _position + new Vector3(radius));
+
     public IMaterial? Material { get; set; }
     private Vector3 _position = position;
     private Quaternion _rotation = Quaternion.Identity;

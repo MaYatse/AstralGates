@@ -1,0 +1,124 @@
+using System.Numerics;
+using System.Text;
+using HybridSdfEngine.Input;
+using HybridSdfEngine.Render;
+
+namespace AstralGates.Checks;
+
+internal static class OverlayChecks
+{
+    internal static void Run()
+    {
+        CheckScaling();
+        CheckSmallWindows();
+        CheckComposition();
+        CheckPausedFrame();
+        Console.WriteLine("Overlay scaling, clipping and paused frame updates passed.");
+    }
+
+    private static void Press(RenderSettings settings, InputKey key)
+    {
+        var input = new InputState();
+        input.SetKey(key, true);
+        input.SetKey(key, false);
+        settings.HandleInput(input.ReadFrame());
+    }
+
+    private static void CheckScaling()
+    {
+        var overlay = new DebugOverlay();
+        var shader = new Shader(160, 90, (_, _) => Vector3.Zero);
+        var settings = new RenderSettings();
+        foreach (int scale in new[] { 1, 2, 4 })
+        {
+            int width = 160 * scale, height = 90 * scale;
+            shader.SetResolution(settings.Scale(width), settings.Scale(height));
+            overlay.Update(width, height, shader, false, settings, default);
+            CheckFontHeight(overlay, width, scale);
+            Press(settings, InputKey.F3);
+            shader.SetResolution(settings.Scale(width), settings.Scale(height));
+            overlay.Update(width, height, shader, false, settings, default);
+            CheckFontHeight(overlay, width, scale);
+        }
+    }
+
+    private static void CheckFontHeight(DebugOverlay overlay, int width, int scale)
+    {
+        // The F in F5 has a continuous vertical stroke down its left edge.
+        int ink = 0;
+        for (int y = 0; y < 7 * scale; y++)
+            if (overlay.Pixels[y * width + 2 * scale] != overlay.Pixels[0]) ink++;
+        if (ink != 5 * scale) throw new InvalidOperationException("Unexpected overlay font size.");
+    }
+
+    private static void CheckSmallWindows()
+    {
+        var overlay = new DebugOverlay();
+        var settings = new RenderSettings();
+        var shader = new Shader(1, 1, (_, _) => Vector3.Zero);
+        Press(settings, InputKey.F5);
+        Press(settings, InputKey.F7);
+        foreach (var (w, h) in new[] { (1, 1), (12, 7), (80, 44), (120, 60), (239, 134), (523, 96) })
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                overlay.Update(w, h, shader, true, settings, new FrameTiming(60, 0.1, 12.34, 1.5));
+                if (overlay.Height > h || overlay.Pixels.Length != w * overlay.Height || (w >= 80 && overlay.Height == 0))
+                    throw new InvalidOperationException("Overlay did not fit the output grid.");
+                Press(settings, InputKey.F9);
+            }
+        }
+    }
+
+    private static void CheckComposition()
+    {
+        using var output = new MemoryStream();
+        using var display = new ConsoleDisplay(output);
+        display.ColoredGraphic(1, 1, [Vector3.Zero], 4, 4);
+        display.OverlayRgb(1, 1, 2, 2, [0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF]);
+        display.Render();
+        long bytes = output.Length;
+
+        // A precomposed frame must be identical, including both halves of each terminal cell.
+        var expected = new Vector3[16];
+        expected[5] = Vector3.UnitX;
+        expected[6] = Vector3.UnitY;
+        expected[9] = Vector3.UnitZ;
+        expected[10] = Vector3.One;
+        display.ColoredGraphic(4, 4, expected);
+        display.Render();
+        if (bytes == 0 || output.Length != bytes) throw new InvalidOperationException("Overlay position or color mismatch.");
+    }
+
+    private static void CheckPausedFrame()
+    {
+        using var output = new MemoryStream();
+        using var display = new ConsoleRenderer(output);
+        var settings = new RenderSettings();
+        Press(settings, InputKey.F8);
+        var shader = new Shader(80, 45, (_, _) => Vector3.Zero);
+        var scene = shader.RenderProgressive();
+        var timing = new FrameTiming(60, 0.1, 12.34, 1.5);
+        display.Present(160, 90, shader, scene, false, settings, timing);
+        if (output.Length == 0 || scene.Any(pixel => pixel != Vector3.Zero))
+            throw new InvalidOperationException("Missing frame or changed source pixels.");
+
+        output.SetLength(0);
+        display.Present(160, 90, shader, null, false, settings, timing);
+        if (output.Length != 0) throw new InvalidOperationException("Unchanged overlay was sent twice.");
+        Press(settings, InputKey.F9);
+        display.Present(160, 90, shader, null, false, settings, timing);
+        if (output.Length == 0) throw new InvalidOperationException("Missing paused statistics.");
+
+        output.SetLength(0);
+        Press(settings, InputKey.F10);
+        display.Present(160, 90, shader, null, false, settings, timing);
+        var cleared = Encoding.UTF8.GetString(output.ToArray());
+        if (!cleared.Contains("38;2;0;0;0m", StringComparison.Ordinal) || shader.AccumulatedFrames != 1)
+            throw new InvalidOperationException("Hiding the overlay did not restore the paused frame.");
+        output.SetLength(0);
+        Press(settings, InputKey.F10);
+        display.Present(160, 90, shader, null, false, settings, timing);
+        if (output.Length == 0) throw new InvalidOperationException("Overlay was not restored.");
+    }
+}

@@ -6,4 +6,5 @@
   </Configurations>
   <Project Path="AstralGates/AstralGates.csproj" />
   <Project Path="HybridSdfEngine/HybridSdfEngine.csproj" Id="fc6f91ca-e77b-4b8d-856c-e21583e2c2e4" />
+  <Project Path="Checks/Checks.csproj" />
 </Solution>

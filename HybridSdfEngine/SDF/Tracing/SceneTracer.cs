@@ -4,7 +4,7 @@ using HybridSdfEngine.SDF.Objects;
 namespace HybridSdfEngine.SDF.Tracing;
 
 /// <summary>Geometric queries over fixed scene membership and mutable object transforms.</summary>
-public sealed class SceneTracer
+public sealed partial class SceneTracer
 {
     private const float epsilon = 0.001f;
     private readonly IRayIntersectable[] _analyticObjects;
@@ -79,11 +79,7 @@ public sealed class SceneTracer
     internal bool OccludedNormalized(Vector3 origin, Vector3 direction, float maxDistance, int maxSteps)
     {
         if (maxDistance <= 0f) return false;
-        foreach (var obj in _analyticObjects)
-        {
-            if (obj.TryIntersect(origin, direction, maxDistance, out float distance) && distance < maxDistance)
-                return true;
-        }
+        if (OccludedAnalytic(origin, direction, maxDistance)) return true;
         if (_marchObjects.Length == 0) return false;
 
         float traveled = 0f;
@@ -95,6 +91,21 @@ public sealed class SceneTracer
             traveled += distance;
         }
         return traveled < maxDistance;
+    }
+
+    private bool OccludedAnalytic(Vector3 origin, Vector3 direction, float maxDistance)
+    {
+        if (InFrame && _analyticTree is { } tree)
+        {
+            var query = new RayQuery(origin, direction, maxDistance, shadow: true);
+            return IntersectTree(tree, ref query);
+        }
+        foreach (var obj in _analyticObjects)
+        {
+            if (obj.TryIntersect(origin, direction, maxDistance, out float distance) && distance < maxDistance)
+                return true;
+        }
+        return false;
     }
 
     private static Vector3 ValidateRay(Vector3 origin, Vector3 direction, float maxDistance, int maxSteps)
@@ -112,6 +123,13 @@ public sealed class SceneTracer
 
     private MarchResult IntersectAnalyticObjects(Vector3 origin, Vector3 direction, float maxDistance)
     {
+        if (InFrame && _analyticTree is { } tree)
+        {
+            var query = new RayQuery(origin, direction, maxDistance, shadow: false);
+            IntersectTree(tree, ref query);
+            return new(query.Limit, origin + direction * query.Limit,
+                query.Index == int.MaxValue ? null : _analyticObjects[query.Index]);
+        }
         float closestDistance = maxDistance;
         ISdfObject? closestObject = null;
         foreach (var obj in _analyticObjects)
@@ -149,6 +167,7 @@ public sealed class SceneTracer
 
     private (float Distance, ISdfObject? Object) FindNearestSdfSurface(Vector3 point)
     {
+        if (InFrame && _marchTree is { } tree) return NearestInTree(tree, point);
         float nearestDistance = float.PositiveInfinity;
         ISdfObject? nearestObject = null;
         foreach (var obj in _marchObjects)

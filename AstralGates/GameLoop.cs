@@ -1,14 +1,12 @@
-﻿using HybridSdfEngine.Render;
 using System.Diagnostics;
 using HybridSdfEngine.Input;
+using HybridSdfEngine.SDF;
 using AstralGates.Input;
 
 namespace AstralGates;
 
 internal sealed class GameLoop
 {
-    readonly RenderPipeline pipeline = new ();
-    
     public async Task Start()
     {
         using var display = new ConsoleRenderer();
@@ -24,20 +22,16 @@ internal sealed class GameLoop
         {
             await using IInputSource input = new SharpHookInputSource();
             await input.StartAsync();
+            var demo = new DemoScene { Angle = 10f };
+            var pipeline = new RenderPipeline(demo);
             var controller = new FlyCameraController(pipeline.Camera);
-            pipeline.Angle = 10f;
-            pipeline.UpdateScene(0);
-            pipeline.BakeRealtimeEnvironment();
+            demo.Update(0);
+            demo.BakeEnvironment(pipeline.RealtimeRenderer);
             var settings = new RenderSettings();
-            pipeline.Mode = settings.Mode;
-            var (width, height) = ConsoleRenderer.GetResolution();
-            Shader shader = new(width, height, pipeline.ShDr, pipeline.ShDrSample);
-
+            var renderer = new FrameRenderer(pipeline);
+            var stats = new FrameStatistics();
             var time = Stopwatch.StartNew();
-            double lastTime = time.Elapsed.TotalSeconds;
-            const double fixedStep = 1.0 / 60.0;
-            double accumulated = 0;
-            var lastStatus = (Width: 0, Height: 0, Enabled: false, Ssaa: -1, Scale: 0, Denoise: false, Mode: RenderMode.Bsdf);
+            double lastTime = 0, accumulated = 0;
             while (!cancellation.IsCancellationRequested)
             {
                 if (input.Completion.IsCompleted)
@@ -45,48 +39,48 @@ internal sealed class GameLoop
                     await input.Completion;
                     throw new InvalidOperationException("The input hook stopped unexpectedly.");
                 }
-                var (resX, resY) = ConsoleRenderer.GetResolution();
-                double currentTime = time.Elapsed.TotalSeconds;
-                float deltaTime = (float)Math.Min(currentTime - lastTime, 0.1);
-                lastTime = currentTime;
-                InputFrame inputFrame = input.ReadFrame();
+                var (width, height) = ConsoleRenderer.GetResolution();
+                double now = time.Elapsed.TotalSeconds;
+                float deltaTime = (float)Math.Min(now - lastTime, 0.1);
+                lastTime = now;
+                var inputFrame = input.ReadFrame();
                 settings.HandleInput(inputFrame);
-                pipeline.Mode = settings.Mode;
-                shader.SpatialDenoisingEnabled = settings.DenoisingEnabled;
-                int renderWidth = settings.Scale(resX);
-                int renderHeight = settings.Scale(resY);
-                if (shader.ResolutionX != renderWidth || shader.ResolutionY != renderHeight)
-                    shader.SetResolution(renderWidth, renderHeight);
                 controller.Update(inputFrame, deltaTime);
-                accumulated += deltaTime;
-                while (accumulated >= fixedStep)
-                {
-                    pipeline.UpdateScene((float)fixedStep);
-                    accumulated -= fixedStep;
-                }
-            
-                var pixels = settings.Ssaa switch
-                {
-                    2 => shader.RenderWithGammaSsaa2(),
-                    4 => shader.RenderWithGammaSsaa4(),
-                    _ => shader.RenderWithGamma()
-                };
+                var changes = AdvanceScene(demo, deltaTime, settings.Paused, ref accumulated);
 
-                display.Present(renderWidth, renderHeight, pixels, resX, resY);
-                var status = (Width: resX, Height: resY, Enabled: controller.Enabled, Ssaa: settings.Ssaa, Scale: settings.ScalePercent, Denoise: shader.SpatialDenoisingEnabled, Mode: pipeline.Mode);
-                if (status != lastStatus)
-                {
-                    display.DrawInputStatus(resX, resY, shader, controller.Enabled, settings.Ssaa, settings.ScalePercent, pipeline.Mode);
-                    lastStatus = status;
-                }
-                if (!Console.IsInputRedirected)
-                    while (Console.KeyAvailable) Console.ReadKey(intercept: true);
+                var pixels = renderer.Render(settings, width, height, changes);
+                stats.Refresh(now);
+                long start = Stopwatch.GetTimestamp();
+                display.Present(width, height, renderer.Shader, pixels, controller.Enabled, settings, stats.Timing);
+                if (pixels != null)
+                    stats.Record(renderer, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                DrainConsoleInput();
+                if (pixels == null)
+                    await Task.Delay(settings.Paused ? 8 : 1);
+                else
+                    settings.Observe(renderer.PreparationMs + renderer.RenderMs);
             }
         }
-        finally
-        {
-            Console.CancelKeyPress -= OnCancel;
-        }
+        finally { Console.CancelKeyPress -= OnCancel; }
     }
 
+    private static SceneChanges AdvanceScene(DemoScene demo, float dt, bool paused, ref double elapsed)
+    {
+        const double fixedStep = 1.0 / 60.0;
+        elapsed = paused ? 0 : elapsed + dt;
+        if (elapsed < fixedStep) return SceneChanges.None;
+
+        while (elapsed >= fixedStep)
+        {
+            demo.Update((float)fixedStep);
+            elapsed -= fixedStep;
+        }
+        return SceneChanges.Transform;
+    }
+
+    private static void DrainConsoleInput()
+    {
+        if (Console.IsInputRedirected) return;
+        while (Console.KeyAvailable) Console.ReadKey(intercept: true);
+    }
 }

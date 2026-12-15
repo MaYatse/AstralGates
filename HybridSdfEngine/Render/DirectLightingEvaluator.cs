@@ -15,10 +15,22 @@ internal sealed class DirectLightingEvaluator(RayRendererBase renderer)
         int maxLightSamples = int.MaxValue, int maxLights = int.MaxValue)
     {
         Vector3 sum = Vector3.Zero;
-        int processed = 0;
-        foreach (ILight light in _renderer.Tracer.Scene.LightSpan)
+        var lights = _renderer.Tracer.Scene.LightSpan;
+        bool limited = lights.Length > maxLights;
+        // The real-time renderer caps this at 64. Keep custom renderer budgets off the stack if larger.
+        int selected = limited ? Math.Max(0, maxLights) : 0;
+        if (limited && selected == 0) return sum;
+        Span<int> indices = selected <= 64 ? stackalloc int[selected] : new int[selected];
+        int lightCount = lights.Length;
+        if (limited)
         {
-            if (processed++ >= maxLights) break;
+            Span<float> scores = selected <= 64 ? stackalloc float[selected] : new float[selected];
+            var selection = new LightSelection(lights, point, indices, scores);
+            lightCount = selection.Select(_renderer.Tracer.LightTree);
+        }
+        for (int i = 0; i < lightCount; i++)
+        {
+            ILight light = lights[limited ? indices[i] : i];
             int available = light.SampleCount;
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(available);
             int count = Math.Min(available, maxLightSamples);

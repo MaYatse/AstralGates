@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 
 namespace HybridSdfEngine.Render;
 
@@ -8,86 +8,116 @@ public class Shader(
     Func<Vector2, Vector2, Vector3> attachedShader,
     Func<Vector2, Vector2, RaySample>? sampleShader = null)
 {
-    private const float _baseGamma = 1f / 2.2f;
-    private Vector3[] buffer  = new Vector3[resolutionX * resolutionY];
-    private Vector2 resolution = new(resolutionX, resolutionY);
+    private const float BaseGamma = 1f / 2.2f;
+    private Vector3[] _buffer = new Vector3[PixelCount(resolutionX, resolutionY)];
+    private Vector3[]? _spare;
+    private Vector2 _resolution = new(resolutionX, resolutionY);
     private readonly DenoisedFrameRenderer _denoisedRenderer = new();
+    private TemporalAccumulator? _history;
+    private int _lastSamples;
+
     public int ResolutionX => resolutionX;
     public int ResolutionY => resolutionY;
-    public bool SpatialDenoisingEnabled { get; set; }
+    public bool SpatialDenoisingEnabled
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (!value) _denoisedRenderer.Reset();
+            ResetHistory();
+        }
+    }
+    public int AccumulatedFrames => _history?.Pass ?? 0;
+    public bool Converged => _history?.Complete == true;
 
+    private static int PixelCount(int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        return checked(width * height);
+    }
 
     public void SetResolution(int x, int y)
     {
+        if (x == resolutionX && y == resolutionY) return;
+        int count = PixelCount(x, y);
+        // Keep only the previous exact-size output for alternating quality levels.
+        if (count != _buffer.Length)
+        {
+            var next = _spare?.Length == count ? _spare : new Vector3[count];
+            _spare = _buffer;
+            _buffer = next;
+        }
         resolutionX = x;
         resolutionY = y;
-        resolution = new(x, y);
-        buffer = new Vector3[resolutionX * resolutionY];
+        _resolution = new(x, y);
         _denoisedRenderer.Reset();
+        ResetHistory();
     }
 
-    public Vector3[] SimpleRender()
+    public void ResetHistory() => _history?.Reset();
+
+    public Vector3[] SimpleRender() => Render(1, false, false);
+    public Vector3[] RenderWithGamma() => Render(1, true, false);
+    public Vector3[] RenderWithGammaSsaa4() => Render(4, true, false);
+    public Vector3[] RenderWithGammaSsaa2() => Render(2, true, false);
+
+    /// <summary>One linear accumulation pass followed by display gamma. Vary the path seed
+    /// between passes and reset history whenever the scene, camera or integrator changes.</summary>
+    public Vector3[] RenderProgressive(int samples = 1) => Render(samples, true, true);
+
+    private Vector3[] Render(int samples, bool gamma, bool progressive)
     {
-        if (SpatialDenoisingEnabled) return _denoisedRenderer.Render(buffer, resolution, resolutionX, resolutionY, sampleShader, 1, gamma: false);
-        Parallel.For(0, resolutionY, y =>
+        if (samples is not (1 or 2 or 4)) throw new ArgumentOutOfRangeException(nameof(samples));
+        if (!progressive || samples != _lastSamples)
+            ResetHistory();
+        _lastSamples = samples;
+        var history = progressive ? _history ??= new TemporalAccumulator() : null;
+        if (history?.Complete == true) return _buffer;
+        if (SpatialDenoisingEnabled && sampleShader is null)
+            throw new InvalidOperationException("Spatial denoising requires a shader that returns RaySample data.");
+        history?.Begin(_buffer.Length);
+        if (SpatialDenoisingEnabled)
         {
-            for (int x = 0; x < resolutionX; x++)
-                buffer[y * resolutionX + x] = attachedShader.Invoke(new(x, y), resolution);
-        });
-
-        return buffer;
+            _denoisedRenderer.Render(_buffer, resolutionX, resolutionY, sampleShader!, samples, gamma, history);
+        }
+        else
+        {
+            RenderPixels(samples, gamma, history);
+        }
+        history?.Finish(_buffer.Length);
+        return _buffer;
     }
 
-    public Vector3[] RenderWithGamma()
+    private void RenderPixels(int samples, bool gamma, TemporalAccumulator? history)
     {
-        if (SpatialDenoisingEnabled) return _denoisedRenderer.Render(buffer, resolution, resolutionX, resolutionY, sampleShader, 1, gamma: true);
-        Parallel.For(0, resolutionY, y =>
+        Tiles.For(resolutionX, resolutionY, (x, y) =>
         {
-            for (int x = 0; x < resolutionX; x++)
-                buffer[y * resolutionX + x] = GammaCorrection( 
-                    attachedShader(new(x, y), resolution) 
-                    );
+            int index = y * resolutionX + x;
+            if (history?.IsDone(index) == true) return;
+            Vector3 value = SamplePixel(x, y, samples);
+            if (history != null) value = history.Add(index, value);
+            _buffer[index] = gamma ? GammaCorrection(value) : value;
         });
-
-        return buffer;
     }
 
-    public Vector3[] RenderWithGammaSsaa4()
+    private Vector3 SamplePixel(int x, int y, int samples)
     {
-        if (SpatialDenoisingEnabled) return _denoisedRenderer.Render(buffer, resolution, resolutionX, resolutionY, sampleShader, 4, gamma: true);
-        Parallel.For(0, resolutionY, y =>
-        {
-            for (int x = 0; x < resolutionX; x++)
-                buffer[y * resolutionX + x] = GammaCorrection((
-                    attachedShader(new Vector2(x - 0.25f, y - 0.25f), resolution) +
-                    attachedShader(new Vector2(x + 0.25f, y - 0.25f), resolution) +
-                    attachedShader(new Vector2(x - 0.25f, y + 0.25f), resolution) +
-                    attachedShader(new Vector2(x + 0.25f, y + 0.25f), resolution)
-                ) * 0.25f);    
-        });
-
-        return buffer;
+        Vector3 value = attachedShader(SamplePosition(x, y, samples, 0), _resolution);
+        for (int i = 1; i < samples; i++)
+            value += attachedShader(SamplePosition(x, y, samples, i), _resolution);
+        return samples == 1 ? value : value * (1f / samples);
     }
 
-    public Vector3[] RenderWithGammaSsaa2()
+    internal static Vector2 SamplePosition(int x, int y, int samples, int i) => samples switch
     {
-        if (SpatialDenoisingEnabled) return _denoisedRenderer.Render(buffer, resolution, resolutionX, resolutionY, sampleShader, 2, gamma: true);
-        Parallel.For(0, resolutionY, y =>
-        {
-            for (int x = 0; x < resolutionX; x++)
-                buffer[y * resolutionX + x] = GammaCorrection((
-                    attachedShader(new Vector2(x - 0.25f, y - 0.25f), resolution) +
-                    attachedShader(new Vector2(x + 0.25f, y + 0.25f), resolution)
-                ) * 0.5f);    
-        });
-
-        return buffer;
-    }
+        2 => i == 0 ? new(x - 0.25f, y - 0.25f) : new(x + 0.25f, y + 0.25f),
+        4 => new(x + ((i & 1) == 0 ? -0.25f : 0.25f), y + (i < 2 ? -0.25f : 0.25f)),
+        _ => new(x, y)
+    };
 
     internal static Vector3 GammaCorrection(Vector3 color) => new(
-            MathF.Pow(color.X, _baseGamma),
-            MathF.Pow(color.Y, _baseGamma),
-            MathF.Pow(color.Z, _baseGamma)
-        );
+        MathF.Pow(color.X, BaseGamma), MathF.Pow(color.Y, BaseGamma), MathF.Pow(color.Z, BaseGamma));
 }
-

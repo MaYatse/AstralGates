@@ -1,10 +1,13 @@
 using System.Numerics;
+using HybridSdfEngine.Acceleration;
 
 namespace HybridSdfEngine.SDF.Objects;
 
 /// <summary>A ring torus around local Y: MajorRadius is the ring radius, MinorRadius the tube radius.</summary>
-public sealed class SdfTorus : SdfPrimitive
+public sealed class SdfTorus : SdfPrimitive, IBoundedObject
 {
+    public Aabb GetBounds() => WorldBounds(new(MajorRadius + MinorRadius, MinorRadius, MajorRadius + MinorRadius));
+
     public float MajorRadius { get; }
     public float MinorRadius { get; }
 

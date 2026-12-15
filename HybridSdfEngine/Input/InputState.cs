@@ -5,7 +5,7 @@ namespace HybridSdfEngine.Input;
 /// <summary>Thread-safe event accumulation with one consumer calling ReadFrame before each update.</summary>
 public sealed class InputState
 {
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private readonly InputFrame _pending = new();
     private readonly InputFrame _frame = new();
     private bool _hasMousePosition;

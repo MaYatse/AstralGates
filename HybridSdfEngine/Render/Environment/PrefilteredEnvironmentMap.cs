@@ -29,13 +29,7 @@ public sealed class PrefilteredEnvironmentMap : IEnvironmentLight
             _levels[level] = new Vector3[6 * size * size];
         }
         // The source is evaluated exactly once per base texel, before convolution.
-        Fill(_levels[0], resolution, direction =>
-        {
-            Vector3 color = radiance(direction);
-            if (!BsdfMath.IsFinite(color) || color.X < 0 || color.Y < 0 || color.Z < 0)
-                throw new ArgumentException("Environment radiance must be finite, nonnegative linear RGB.", nameof(radiance));
-            return color;
-        });
+        Fill(_levels[0], resolution, direction => SampleRadiance(radiance, direction));
         for (int level = 1; level < levelCount; level++)
         {
             float roughness = (float)level / (levelCount - 1);
@@ -44,6 +38,14 @@ public sealed class PrefilteredEnvironmentMap : IEnvironmentLight
         _diffuseSize = Math.Min(16, resolution);
         _diffuse = new Vector3[6 * _diffuseSize * _diffuseSize];
         Fill(_diffuse, _diffuseSize, normal => Diffuse(normal, sampleCount));
+    }
+
+    private static Vector3 SampleRadiance(Func<Vector3, Vector3> radiance, Vector3 direction)
+    {
+        Vector3 color = radiance(direction);
+        if (!BsdfMath.IsFinite(color) || color.X < 0 || color.Y < 0 || color.Z < 0)
+            throw new ArgumentException("Environment radiance must be finite, nonnegative linear RGB.", nameof(radiance));
+        return color;
     }
 
     public static PrefilteredEnvironmentMap FromImage(ImageTexture image, int resolution = 32, int sampleCount = 64)
@@ -105,10 +107,14 @@ public sealed class PrefilteredEnvironmentMap : IEnvironmentLight
     {
         // Keep scene capture single-threaded: source delegates can have mutable accounting/state.
         for (int face = 0; face < 6; face++)
-        for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++)
-            pixels[(face * size + y) * size + x] = sample(EnvironmentSampling.CubeDirection(face,
-                2f * (x + 0.5f) / size - 1, 2f * (y + 0.5f) / size - 1));
+        {
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                    pixels[(face * size + y) * size + x] = sample(EnvironmentSampling.CubeDirection(face,
+                        2f * (x + 0.5f) / size - 1, 2f * (y + 0.5f) / size - 1));
+            }
+        }
     }
 
     private static void ValidateDirection(Vector3 direction)

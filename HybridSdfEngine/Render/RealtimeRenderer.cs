@@ -21,6 +21,14 @@ public sealed class RealtimeRenderer : RayRendererBase
         get => _environment;
         set { ArgumentNullException.ThrowIfNull(value); _environment = value; }
     }
+    public ReflectionProbes? Probes { get; set; }
+    public override void BindTracer(SceneTracer tracer)
+    {
+        base.BindTracer(tracer);
+        _objectEnvironments.Clear();
+        Probes = null;
+    }
+
     public bool SceneReflectionsEnabled { get; set; } = true;
     public int MaxSecondaryRays { get => _maxSecondaryRays; set { Range(value, 0, 32); _maxSecondaryRays = value; } }
     public int MaxLights { get => _maxLights; set { Range(value, 1, 64); _maxLights = value; } }
@@ -61,6 +69,19 @@ public sealed class RealtimeRenderer : RayRendererBase
         _objectEnvironments[receiver] = environment;
     }
 
+    /// <summary>Capture shared probes of static geometry. Excluded objects are absent from shadows too.</summary>
+    public void BakeProbes(IEnumerable<Vector3> positions, IEnumerable<ISdfObject>? exclude = null,
+        int resolution = 32, int sampleCount = 64)
+    {
+        ArgumentNullException.ThrowIfNull(positions);
+        var ignored = new HashSet<ISdfObject>(exclude ?? [], ReferenceEqualityComparer.Instance);
+        var scene = Tracer.Scene;
+        var capture = new SceneTracer(new Scene(scene.Objects.Where(o => !ignored.Contains(o)), scene.Lights));
+        using var frame = capture.PrepareFrame();
+        Probes = new ReflectionProbes(positions.Select(p =>
+            new ReflectionProbe(p, CaptureEnvironment(capture, p, resolution, sampleCount))));
+    }
+
     /// <summary>Overrides the distant lighting of one scene object. Change only between frames.</summary>
     public void SetEnvironmentFor(ISdfObject receiver, IEnvironmentLight environment)
     {
@@ -75,6 +96,10 @@ public sealed class RealtimeRenderer : RayRendererBase
         ArgumentNullException.ThrowIfNull(receiver);
         return _objectEnvironments.TryGetValue(receiver, out var environment) ? environment : EnvironmentLight;
     }
+
+    public IEnvironmentLight GetEnvironmentFor(ISdfObject receiver, Vector3 point)
+        => _objectEnvironments.TryGetValue(receiver, out var map)
+            ? map : Probes?.Nearest(point) ?? EnvironmentLight;
 
     public bool ClearEnvironmentFor(ISdfObject receiver)
     {
@@ -100,6 +125,7 @@ public sealed class RealtimeRenderer : RayRendererBase
             MaxShadowIntersections = MaxShadowIntersections, ShadowBias = ShadowBias,
             BackgroundColor = BackgroundColor, DirectLightScale = DirectLightScale, OutsideIor = OutsideIor
         };
+        using var frame = tracer.InFrame ? null : tracer.PrepareFrame();
         var environment = new PrefilteredEnvironmentMap(direction => capture.RenderRay(position, direction), resolution, sampleCount);
         EnvironmentBrdf.Prepare();
         return environment;
@@ -121,7 +147,7 @@ public sealed class RealtimeRenderer : RayRendererBase
         media[0] = OutsideIor;
         int budget = MaxSecondaryRays;
         var ray = new Ray(origin, direction / length, 0, 0, null);
-        bool transparentShadows = TransparentShadowsEnabled && HasTransmissiveSurfaces();
+        bool transparentShadows = ShadowsEnabled && TransparentShadowsEnabled && HasTransmissiveSurfaces();
         return Trace(ray, media, ref budget, transparentShadows, captureGuide, out direct, out guide);
     }
 
@@ -137,7 +163,7 @@ public sealed class RealtimeRenderer : RayRendererBase
             return ray.MissEnvironment?.SampleSpecular(ray.Direction, 0) ?? BackgroundColor;
         }
         MaterialSample surface = Surface(hit.ClosestObject!, hit.CollisionPoint, out Vector3 geometricNormal);
-        var context = Context(surface, geometricNormal, ray, media);
+        var context = CreateContext(surface, geometricNormal, ray, media);
         Vector3 local = surface.Emission + DirectLighting(surface, context, hit.CollisionPoint, transparentShadows, MaxLightSamples, MaxLights);
         if (captureGuide)
         {
@@ -145,7 +171,7 @@ public sealed class RealtimeRenderer : RayRendererBase
             // Realtime produces no stochastic secondary transport for Spatial to denoise.
             guide = new(hit.Dist, surface.ShadingNormal, surface.Albedo, hit.ClosestObject, false);
         }
-        var boundary = new Boundary(hit.CollisionPoint, surface, context, GetEnvironmentFor(hit.ClosestObject!));
+        var boundary = new Boundary(hit.CollisionPoint, surface, context, GetEnvironmentFor(hit.ClosestObject!, hit.CollisionPoint));
         return local + ((surface.Bsdf.Flags & BsdfLobes.Transmission) != 0
             ? Glass(boundary, ray, media, ref budget, transparentShadows)
             : Opaque(boundary, ray, media, ref budget, transparentShadows));
@@ -249,7 +275,7 @@ public sealed class RealtimeRenderer : RayRendererBase
             ? reflected : Vector3.Reflect(incoming, geometricNormal);
     }
 
-    private static BsdfContext Context(in MaterialSample surface, Vector3 normal, in Ray ray, ReadOnlySpan<float> media)
+    private static BsdfContext CreateContext(in MaterialSample surface, Vector3 normal, in Ray ray, ReadOnlySpan<float> media)
     {
         bool entering = Vector3.Dot(normal, ray.Direction) < 0;
         float incident = !entering && ray.Medium == 0 ? surface.IndexOfRefraction : media[ray.Medium];

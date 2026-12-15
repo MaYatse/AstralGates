@@ -37,7 +37,7 @@ public class BsdfRenderer : RayRendererBase
         float length = direction.Length();
         if (!float.IsFinite(length) || length <= 0f) throw new ArgumentException("Ray direction must be finite and nonzero.", nameof(direction));
         direction /= length;
-        bool transparentShadows = TransparentShadowsEnabled && HasTransmissiveSurfaces();
+        bool transparentShadows = ShadowsEnabled && TransparentShadowsEnabled && HasTransmissiveSurfaces();
         var random = new PathRandom(origin, direction, Seed);
         Vector3 sum = Vector3.Zero;
         direct = Vector3.Zero;
@@ -78,14 +78,17 @@ public class BsdfRenderer : RayRendererBase
             if (bounce == 0 && captureGuide)
             {
                 direct = localRadiance;
-                bool secondary = MaxBounces > 0 && (TraceDiffuseBounces || (bsdf.Flags & (BsdfLobes.Glossy | BsdfLobes.Specular)) != 0);
+                bool secondary = MaxBounces > 0 && AllowsBounce(bsdf);
                 guide = new(hit.Dist, surface.ShadingNormal, surface.Albedo, hit.ClosestObject, secondary);
             }
-            if (bounce == MaxBounces || !TraceDiffuseBounces && (bsdf.Flags & (BsdfLobes.Glossy | BsdfLobes.Specular)) == 0) break;
+            if (bounce == MaxBounces || !AllowsBounce(bsdf)) break;
             if (!Scatter(surface, context, hit.CollisionPoint, ref path, iors, ref random)) break;
         }
         return radiance;
     }
+
+    private bool AllowsBounce(IBsdf bsdf) =>
+        TraceDiffuseBounces || (bsdf.Flags & (BsdfLobes.Glossy | BsdfLobes.Specular)) != 0;
 
     private static BsdfContext BoundaryContext(in MaterialSample surface, Vector3 normal, in PathState path, ReadOnlySpan<float> iors)
     {

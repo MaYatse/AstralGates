@@ -1,10 +1,13 @@
 using System.Numerics;
+using HybridSdfEngine.Acceleration;
 
 namespace HybridSdfEngine.SDF.Objects;
 
 /// <summary>A closed cone along local Y. Base is at -Height/2, apex at +Height/2 relative to Position.</summary>
-public sealed class SdfCone : SdfPrimitive, IRayIntersectable
+public sealed class SdfCone : SdfPrimitive, IRayIntersectable, IBoundedObject
 {
+    public Aabb GetBounds() => WorldBounds(new(Radius, Height * 0.5f, Radius));
+
     private readonly Vector2 _side;
     private readonly float _sideLengthSquared;
     private readonly Vector2 _sideNormal;

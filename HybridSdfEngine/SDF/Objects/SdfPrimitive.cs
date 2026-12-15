@@ -51,6 +51,8 @@ public abstract class SdfPrimitive : ISdfObject
             tangent, Vector3.Cross(normal, tangent));
     }
 
+    protected Vector3 ToWorldPoint(Vector3 point) => _position + Vector3.Transform(point, _rotation);
+    protected Acceleration.Aabb WorldBounds(Vector3 halfSize) => Acceleration.Aabb.Oriented(_position, halfSize, _rotation);
     protected Vector3 ToLocalPoint(Vector3 point) => Vector3.Transform(point - _position, _inverseRotation);
     protected Vector3 ToLocalDirection(Vector3 direction) => Vector3.Transform(direction, _inverseRotation);
     private Vector3 ToWorldDirection(Vector3 direction) => Vector3.Normalize(Vector3.Transform(direction, _rotation));

@@ -31,6 +31,10 @@ Vector3 pixel = renderer.RenderRay(new(0, 1, -10), Vector3.UnitZ);
 он передаёт вызовы в `Tracer` и `Renderer`. Новый код приложения, проверки и
 бенчмарки используют отдельные классы. `MarchResult` находится в `SDF.Tracing`.
 
+Для параллельного кадра используйте `using (tracer.PrepareFrame())`.
+Внутри этого блока доступны пространственные индексы. Правила обновления
+границ и замены сцены описаны в [архитектуре](../../ARCHITECTURE.md).
+
 ## Гибридная трассировка
 
 Доступны также `SdfCylinder`, `SdfTorus`, `SdfCone` и `SdfTriangle`.
@@ -226,6 +230,10 @@ SDF-допуск `0.001`: слишком маленькое смещение в�
 `ShadowsEnabled = false` оставляет расчёт освещения без проверок видимости.
 
 ## Проверка
+
+Для проверки геометрии, света и кадра из текущего репозитория запустите
+`dotnet run -c Release --project Checks`. Ключ `-- --bench` добавляет замеры.
+Следующие команды с путями `Tests/` относятся к дополнительным локальным проверкам.
 
 ```powershell
 dotnet run --project Tests/HybridSdfEngine.Tests/ConsoleDisplayChecks.csproj -c Release
