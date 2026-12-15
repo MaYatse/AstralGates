@@ -27,7 +27,8 @@ internal sealed class GameLoop
             var controller = new FlyCameraController(pipeline.Camera);
             demo.Update(0);
             demo.BakeEnvironment(pipeline.RealtimeRenderer);
-            var settings = new RenderSettings();
+            var menu = new DebugMenu();
+            var settings = menu.Settings;
             var renderer = new FrameRenderer(pipeline);
             var stats = new FrameStatistics();
             var time = Stopwatch.StartNew();
@@ -44,14 +45,13 @@ internal sealed class GameLoop
                 float deltaTime = (float)Math.Min(now - lastTime, 0.1);
                 lastTime = now;
                 var inputFrame = input.ReadFrame();
-                settings.HandleInput(inputFrame);
-                controller.Update(inputFrame, deltaTime);
+                if (!menu.HandleInput(inputFrame)) controller.Update(inputFrame, deltaTime);
                 var changes = AdvanceScene(demo, deltaTime, settings.Paused, ref accumulated);
 
                 var pixels = renderer.Render(settings, width, height, changes);
                 stats.Refresh(now);
                 long start = Stopwatch.GetTimestamp();
-                display.Present(width, height, renderer.Shader, pixels, controller.Enabled, settings, stats.Timing);
+                display.Present(width, height, renderer.Shader, pixels, controller.Enabled, menu, stats.Timing);
                 if (pixels != null)
                     stats.Record(renderer, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                 DrainConsoleInput();

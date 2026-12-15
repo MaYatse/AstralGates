@@ -1,5 +1,4 @@
 using System.Numerics;
-using HybridSdfEngine.Input;
 using HybridSdfEngine.Render;
 using HybridSdfEngine.SDF;
 using HybridSdfEngine.SDF.Objects;
@@ -9,7 +8,6 @@ namespace AstralGates.Checks;
 internal sealed class RenderChecks
 {
     private readonly RenderSettings _settings = new();
-    private readonly InputState _input = new();
     private readonly RenderPipeline _pipeline = new();
     private readonly FrameRenderer _renderer;
 
@@ -23,14 +21,7 @@ internal sealed class RenderChecks
         CheckAdaptiveSampling();
         CheckDepthTolerance();
         CheckDisplay();
-        Console.WriteLine("Frames: input, duplicate suppression, scale, history, adaptive sampling and filtering passed.");
-    }
-
-    private void Press(InputKey key)
-    {
-        _input.SetKey(key, true);
-        _input.SetKey(key, false);
-        _settings.HandleInput(_input.ReadFrame());
+        Console.WriteLine("Frames: duplicate suppression, scale, history, adaptive sampling and filtering passed.");
     }
 
     private Vector3[]? Render(SceneChanges changes = SceneChanges.None) =>
@@ -40,19 +31,19 @@ internal sealed class RenderChecks
     {
         if (Render()?.Length != 67 * 37 || Render() != null) throw new InvalidOperationException("Duplicate frame.");
         if (Render(SceneChanges.Transform) == null) throw new InvalidOperationException("Dropped update.");
-        Press(InputKey.F6);
+        _settings.ToggleAutoScale();
         for (int i = 0; i < 16 * 12; ++i) _settings.Observe(30);
         if (_settings.ScalePercent != 50 || Render()?.Length != 34 * 19) throw new InvalidOperationException("Scale down.");
         for (int i = 0; i < 16 * 12; ++i) _settings.Observe(5);
         if (_settings.ScalePercent != 100 || Render()?.Length != 67 * 37) throw new InvalidOperationException("Scale up.");
-        Press(InputKey.F3);
+        _settings.CycleScale();
         if (_settings.AutoScale || _settings.ScalePercent != 75) throw new InvalidOperationException("Manual scale.");
     }
 
     private void CheckHistoryReset()
     {
-        Press(InputKey.F5);
-        Press(InputKey.F7);
+        _settings.ToggleMode();
+        _settings.ToggleProgressive();
         if (!_settings.Paused || !_settings.Progressive) throw new InvalidOperationException("Static accumulation.");
         uint seed = _pipeline.Renderer.Seed;
         var first = Render()!.ToArray();
@@ -67,8 +58,8 @@ internal sealed class RenderChecks
 
     private void CheckConvergence()
     {
-        Press(InputKey.F2);
-        Press(InputKey.F4);
+        _settings.CycleSsaa();
+        _settings.ToggleDenoising();
         for (int i = 0; i < 64; ++i)
         {
             var pixels = Render();
@@ -76,7 +67,7 @@ internal sealed class RenderChecks
             if (pixels.Any(p => !float.IsFinite(p.LengthSquared()))) throw new InvalidOperationException("Invalid progressive result.");
         }
         if (!_renderer.Shader.Converged || Render() != null) throw new InvalidOperationException("No convergence.");
-        Press(InputKey.F8);
+        _settings.TogglePause();
         if (_settings.Progressive || _settings.Paused || Render() == null || _renderer.Shader.AccumulatedFrames != 0)
             throw new InvalidOperationException("Animation restart.");
     }

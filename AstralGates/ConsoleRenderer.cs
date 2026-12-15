@@ -14,9 +14,9 @@ internal sealed class ConsoleRenderer : IDisposable
     internal ConsoleRenderer(Stream output) => _display = new ConsoleDisplay(output);
 
     public void Present(int width, int height, Shader shader, Vector3[]? pixels,
-        bool input, RenderSettings settings, FrameTiming timing)
+        bool input, DebugMenu menu, FrameTiming timing)
     {
-        bool changed = _overlay.Update(width, height, shader, input, settings, timing);
+        bool changed = _overlay.Update(width, height, shader, input, menu, timing);
         if (pixels is null && !changed) return;
         _scene = pixels ?? _scene;
         if (_scene is null) return;

@@ -6,13 +6,15 @@ namespace AstralGates;
 /// <summary>Cached RGB strip, composed at the final console resolution after scene scaling.</summary>
 internal sealed class DebugOverlay
 {
-    private const int Background = 0x0B1522, Text = 0xEFF5FF, Accent = 0x57E3CC, Highlight = 0xFFCA68;
+    private const int Background = 0x0B1522, Text = 0xEFF5FF, Accent = 0x57E3CC;
+    internal const int Highlight = 0xFFCA68;
+    private const int Muted = 0x8FA6C0;
     private const int LineHeight = PixelFont.Height + 2;
     private const int Margin = 2;
 
     private readonly record struct Status(int Width, int Height, int RenderWidth, int RenderHeight,
         bool Input, int Scale, int Samples, RenderMode Mode, bool Filter, bool Auto, int Pass,
-        bool Paused, FrameTiming? Timing);
+        bool Paused, bool Progressive, DebugMenu.Item? Selection, FrameTiming? Timing);
 
     private Status? _last;
     private int[] _pixels = [];
@@ -22,9 +24,9 @@ internal sealed class DebugOverlay
     internal int Height { get; private set; }
     internal ReadOnlySpan<int> Pixels => _pixels.AsSpan(0, _width * Height);
 
-    public bool Update(int width, int height, Shader shader, bool input, RenderSettings settings, FrameTiming timing)
+    public bool Update(int width, int height, Shader shader, bool input, DebugMenu menu, FrameTiming timing)
     {
-        if (settings.HideOverlay)
+        if (menu.Hidden)
         {
             bool wasVisible = Height > 0;
             _last = null;
@@ -32,17 +34,19 @@ internal sealed class DebugOverlay
             return wasVisible;
         }
 
+        var settings = menu.Settings;
         var status = new Status(width, height, shader.ResolutionX, shader.ResolutionY, input,
             settings.ScalePercent, settings.Ssaa, settings.Mode, settings.DenoisingEnabled,
             settings.AutoScale, shader.AccumulatedFrames, settings.Paused,
-            settings.ShowStats ? timing : null);
+            settings.Progressive, menu.IsOpen ? menu.Selected : null,
+            menu.ShowStats && !menu.IsOpen ? timing : null);
         if (_last == status) return false;
         _last = status;
-        Layout(status);
+        Layout(status, menu);
         return true;
     }
 
-    private void Layout(Status status)
+    private void Layout(Status status, DebugMenu menu)
     {
         _width = status.Width;
         Height = 0;
@@ -52,6 +56,8 @@ internal sealed class DebugOverlay
         _scale = Math.Max(1, Math.Min(_width / 160d, status.Height / 90d));
         _columns = (int)(_width / _scale) - Margin;
         _lines = Math.Clamp((int)(status.Height / _scale) / 22, 1, 3);
+        if (menu.IsOpen && status.Height >= 2 * LineHeight) _lines = Math.Max(2, _lines);
+        if (!menu.IsOpen && status.Timing is null && _columns >= 148) _lines = 1;
         _column = Margin;
         _line = 0;
         int length = checked(_width * (int)Math.Round(_lines * LineHeight * _scale));
@@ -59,36 +65,78 @@ internal sealed class DebugOverlay
         _pixels.AsSpan(0, length).Fill(Background);
 
         bool compact = _columns < 148 || _lines < 3;
-        if (status.Timing is { } timing) Statistics(status, timing, compact);
-        else Controls(status, compact);
+        if (menu.IsOpen) SettingsMenu(menu, status, compact);
+        else if (status.Timing is { } timing) Statistics(status, timing, compact);
+        else Summary(status);
         if (_column > Margin) Height = (int)Math.Round((_line + 1) * LineHeight * _scale);
     }
 
-    private void Controls(Status status, bool compact)
+    private void Summary(Status status)
     {
-        string mode = status.Mode == RenderMode.Bsdf ? "BSDF" : "RT";
-        Add(compact ? mode : $"F5 {mode}", Accent);
+        Add("F2 MENU", Accent);
+        Add(status.Mode == RenderMode.Bsdf ? "BSDF" : "RT");
+        if (status.Pass > 0) Add($"AVG {status.Pass}", Highlight);
+        else if (status.Paused) Add("PAUSED", Highlight);
         Add($"{status.RenderWidth}X{status.RenderHeight}");
-        Add(compact ? $"{status.Scale}%" : $"F3 {status.Scale}%");
-        if (status.Paused) Add("PAUSED", Highlight);
-        if (status.Pass > 0) Add($"F7 AVG {status.Pass}", Highlight);
-        Add(compact ? $"CAM {OnOff(status.Input)}" : $"F1 CAM {OnOff(status.Input)}");
-        Add(compact ? "F9 FPS" : "F9 STATS", Accent);
+        if (status.Scale != 100) Add($"{status.Scale}%");
+        Add("F1 CAM", status.Input ? Highlight : Text);
+        Add("F9 FPS", Accent);
         Add("F10 HIDE", Accent);
-        Add($"F2 AA {Math.Max(1, status.Samples)}X");
-        Add($"F6 AUTO {OnOff(status.Auto)}");
-        if (status.Mode == RenderMode.Bsdf)
+    }
+
+    private void SettingsMenu(DebugMenu menu, Status status, bool compact)
+    {
+        if (compact)
         {
-            Add($"F4 DN {OnOff(status.Filter)}");
-            if (status.Pass == 0) Add("F7 AVG");
+            CompactMenu(menu);
+            return;
         }
-        Add(status.Paused ? "F8 PLAY" : "F8 PAUSE");
-        if (status.Input)
+
+        for (int i = 0; i < DebugMenu.PageCount; i++)
         {
-            Add("WASD MOVE");
-            Add("RMB LOOK");
-            Add("ESC OFF");
+            string title = DebugMenu.TitleAt(i);
+            if (title == menu.Title) Add($"← {title} →", Accent);
+            else Add(title, Muted);
         }
+        Add("ESC BACK");
+        NextLine();
+        foreach (var item in menu.Items) DrawItem(item, menu);
+        NextLine();
+        Add("↑↓ SELECT", Accent);
+        if (menu.Selected.Available(menu.Settings)) Add("ENTER CHANGE");
+        else Add("BSDF ONLY", Highlight);
+        if (status.Pass > 0) Add($"AVG {status.Pass}", Highlight);
+        else Add($"{status.RenderWidth}X{status.RenderHeight}", Muted);
+    }
+
+    private void DrawItem(DebugMenu.Item item, DebugMenu menu)
+    {
+        bool available = item.Available(menu.Settings);
+        string value = available ? item.Value(menu.Settings) : "-";
+        string text = $"{item.Label} {value}";
+        if (item == menu.Selected) Add($"> {text}", Highlight);
+        else Add(text, available ? Text : Muted);
+    }
+
+    private void CompactMenu(DebugMenu menu)
+    {
+        if (_lines > 1)
+        {
+            string title = $"← {menu.Title} →";
+            Add(Fits(title) ? title : menu.Title, Accent);
+            if (Fits("ESC")) Add("ESC");
+            NextLine();
+        }
+        var item = menu.Selected;
+        bool available = item.Available(menu.Settings);
+        string value = available ? item.Value(menu.Settings) : "-";
+        string text = $"{item.Label} {value}";
+        string hint = $"↑↓ {text}";
+        if (Fits(hint)) Add(hint, Highlight);
+        else if (Fits(text)) Add(text, Highlight);
+        else Add(value, Highlight);
+        if (available) Add("ENTER", Accent);
+        else Add(Fits("BSDF ONLY") ? "BSDF ONLY" : "BSDF", Muted);
     }
 
     private void Statistics(Status status, FrameTiming timing, bool compact)
@@ -114,7 +162,7 @@ internal sealed class DebugOverlay
     private static string Milliseconds(string label, double ms) =>
         string.Create(CultureInfo.InvariantCulture, $"{label} {ms:F2}MS");
 
-    private static string OnOff(bool value) => value ? "ON" : "OFF";
+    private bool Fits(string text) => _column + PixelFont.Measure(text) <= _columns;
 
     private bool NextLine()
     {
@@ -131,6 +179,6 @@ internal sealed class DebugOverlay
         if (Margin + width > _columns) return;
         if (_column + width > _columns && !NextLine()) return;
         PixelFont.Draw(_pixels, _width, _column, _line * LineHeight + 1, _scale, text, color);
-        _column += width + 5;
+        _column += width + 4;
     }
 }

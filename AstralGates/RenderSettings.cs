@@ -1,5 +1,3 @@
-using HybridSdfEngine.Input;
-
 namespace AstralGates;
 
 /// <summary>Interactive quality settings. Automatic scaling targets a 60 Hz render budget.</summary>
@@ -15,41 +13,36 @@ internal sealed class RenderSettings
     public bool AutoScale { get; private set; }
     public bool Paused { get; private set; }
     public bool Progressive { get; private set; }
-    public bool ShowStats { get; private set; }
-    public bool HideOverlay { get; private set; }
 
-    public void HandleInput(InputFrame input)
+    public void CycleSsaa() => Ssaa = Ssaa switch { 0 => 2, 2 => 4, _ => 0 };
+
+    public void CycleScale()
     {
-        if (input.WasPressed(InputKey.F2)) Ssaa = Ssaa switch { 0 => 2, 2 => 4, _ => 0 };
-        if (input.WasPressed(InputKey.F3))
-        {
-            AutoScale = false;
-            ScalePercent = ScalePercent switch { 100 => 75, 75 => 50, _ => 100 };
-        }
-        if (input.WasPressed(InputKey.F5))
-        {
-            Mode = Mode == RenderMode.Realtime ? RenderMode.Bsdf : RenderMode.Realtime;
-            Progressive = false;
-        }
-        if (input.WasPressed(InputKey.F4) && Mode == RenderMode.Bsdf) SpatialDenoising = !SpatialDenoising;
-        if (input.WasPressed(InputKey.F6)) AutoScale = !AutoScale;
-        HandlePlayback(input);
-        if (input.WasPressed(InputKey.F9)) ShowStats = !ShowStats;
-        if (input.WasPressed(InputKey.F10)) HideOverlay = !HideOverlay;
+        AutoScale = false;
+        ScalePercent = ScalePercent switch { 100 => 75, 75 => 50, _ => 100 };
     }
 
-    private void HandlePlayback(InputFrame input)
+    public void ToggleMode()
     {
-        if (input.WasPressed(InputKey.F7) && Mode == RenderMode.Bsdf)
-        {
-            Progressive = !Progressive;
-            if (Progressive) Paused = true;
-        }
-        if (input.WasPressed(InputKey.F8))
-        {
-            Paused = !Paused;
-            if (!Paused) Progressive = false;
-        }
+        Mode = Mode == RenderMode.Realtime ? RenderMode.Bsdf : RenderMode.Realtime;
+        Progressive = false;
+    }
+
+    public void ToggleDenoising() => SpatialDenoising = !SpatialDenoising;
+
+    public void ToggleAutoScale() => AutoScale = !AutoScale;
+
+    public void ToggleProgressive()
+    {
+        if (Mode != RenderMode.Bsdf) return;
+        Progressive = !Progressive;
+        if (Progressive) Paused = true;
+    }
+
+    public void TogglePause()
+    {
+        Paused = !Paused;
+        if (!Paused) Progressive = false;
     }
 
     public void Observe(double renderMs)

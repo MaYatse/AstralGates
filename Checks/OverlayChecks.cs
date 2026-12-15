@@ -11,40 +11,41 @@ internal static class OverlayChecks
     {
         CheckScaling();
         CheckSmallWindows();
+        CheckMenuRendering();
         CheckComposition();
         CheckPausedFrame();
         Console.WriteLine("Overlay scaling, clipping and paused frame updates passed.");
     }
 
-    private static void Press(RenderSettings settings, InputKey key)
+    private static void Press(DebugMenu menu, InputKey key)
     {
         var input = new InputState();
         input.SetKey(key, true);
         input.SetKey(key, false);
-        settings.HandleInput(input.ReadFrame());
+        menu.HandleInput(input.ReadFrame());
     }
 
     private static void CheckScaling()
     {
         var overlay = new DebugOverlay();
         var shader = new Shader(160, 90, (_, _) => Vector3.Zero);
-        var settings = new RenderSettings();
+        var menu = new DebugMenu();
         foreach (int scale in new[] { 1, 2, 4 })
         {
             int width = 160 * scale, height = 90 * scale;
-            shader.SetResolution(settings.Scale(width), settings.Scale(height));
-            overlay.Update(width, height, shader, false, settings, default);
+            shader.SetResolution(menu.Settings.Scale(width), menu.Settings.Scale(height));
+            overlay.Update(width, height, shader, false, menu, default);
             CheckFontHeight(overlay, width, scale);
-            Press(settings, InputKey.F3);
-            shader.SetResolution(settings.Scale(width), settings.Scale(height));
-            overlay.Update(width, height, shader, false, settings, default);
+            menu.Settings.CycleScale();
+            shader.SetResolution(menu.Settings.Scale(width), menu.Settings.Scale(height));
+            overlay.Update(width, height, shader, false, menu, default);
             CheckFontHeight(overlay, width, scale);
         }
     }
 
     private static void CheckFontHeight(DebugOverlay overlay, int width, int scale)
     {
-        // The F in F5 has a continuous vertical stroke down its left edge.
+        // The F in F2 has a continuous vertical stroke down its left edge.
         int ink = 0;
         for (int y = 0; y < 7 * scale; y++)
             if (overlay.Pixels[y * width + 2 * scale] != overlay.Pixels[0]) ink++;
@@ -54,19 +55,52 @@ internal static class OverlayChecks
     private static void CheckSmallWindows()
     {
         var overlay = new DebugOverlay();
-        var settings = new RenderSettings();
+        var menu = new DebugMenu();
         var shader = new Shader(1, 1, (_, _) => Vector3.Zero);
-        Press(settings, InputKey.F5);
-        Press(settings, InputKey.F7);
+        menu.Settings.ToggleMode();
+        menu.Settings.ToggleProgressive();
         foreach (var (w, h) in new[] { (1, 1), (12, 7), (80, 44), (120, 60), (239, 134), (523, 96) })
         {
             for (int i = 0; i < 2; i++)
             {
-                overlay.Update(w, h, shader, true, settings, new FrameTiming(60, 0.1, 12.34, 1.5));
+                overlay.Update(w, h, shader, true, menu, new FrameTiming(60, 0.1, 12.34, 1.5));
                 if (overlay.Height > h || overlay.Pixels.Length != w * overlay.Height || (w >= 80 && overlay.Height == 0))
                     throw new InvalidOperationException("Overlay did not fit the output grid.");
-                Press(settings, InputKey.F9);
+                Press(menu, InputKey.F9);
             }
+        }
+    }
+
+    private static void CheckMenuRendering()
+    {
+        var menu = new DebugMenu();
+        var overlay = new DebugOverlay();
+        var shader = new Shader(80, 45, (_, _) => Vector3.Zero);
+        foreach (var (w, h) in new[] { (1, 1), (64, 32), (80, 44), (160, 90), (239, 134), (640, 360) })
+        {
+            overlay.Update(w, h, shader, false, menu, default);
+            if (w == 160 && overlay.Height != 7) throw new InvalidOperationException("Expanded status strip.");
+            Press(menu, InputKey.F2);
+            for (int page = 0; page < DebugMenu.PageCount; page++)
+            {
+                CheckPage(menu, overlay, shader, w, h);
+                Press(menu, InputKey.Right);
+            }
+            Press(menu, InputKey.Escape);
+        }
+    }
+
+    private static void CheckPage(DebugMenu menu, DebugOverlay overlay, Shader shader, int width, int height)
+    {
+        for (int i = 0; i < menu.Items.Length; i++)
+        {
+            if (!overlay.Update(width, height, shader, false, menu, default) || overlay.Height > height)
+                throw new InvalidOperationException("Menu update or clipping failed.");
+            if (width >= 64 && !overlay.Pixels.Contains(DebugOverlay.Highlight))
+                throw new InvalidOperationException($"Missing {menu.Title} selection at {width}x{height}.");
+            if (overlay.Update(width, height, shader, false, menu, default))
+                throw new InvalidOperationException("Rebuilt unchanged menu.");
+            Press(menu, InputKey.Down);
         }
     }
 
@@ -94,31 +128,39 @@ internal static class OverlayChecks
     {
         using var output = new MemoryStream();
         using var display = new ConsoleRenderer(output);
-        var settings = new RenderSettings();
-        Press(settings, InputKey.F8);
+        var menu = new DebugMenu();
+        menu.Settings.TogglePause();
         var shader = new Shader(80, 45, (_, _) => Vector3.Zero);
         var scene = shader.RenderProgressive();
         var timing = new FrameTiming(60, 0.1, 12.34, 1.5);
-        display.Present(160, 90, shader, scene, false, settings, timing);
+        display.Present(160, 90, shader, scene, false, menu, timing);
         if (output.Length == 0 || scene.Any(pixel => pixel != Vector3.Zero))
             throw new InvalidOperationException("Missing frame or changed source pixels.");
 
         output.SetLength(0);
-        display.Present(160, 90, shader, null, false, settings, timing);
+        display.Present(160, 90, shader, null, false, menu, timing);
         if (output.Length != 0) throw new InvalidOperationException("Unchanged overlay was sent twice.");
-        Press(settings, InputKey.F9);
-        display.Present(160, 90, shader, null, false, settings, timing);
+        Press(menu, InputKey.F2);
+        display.Present(160, 90, shader, null, false, menu, timing);
+        if (output.Length == 0) throw new InvalidOperationException("Missing menu on paused frame.");
+        output.SetLength(0);
+        Press(menu, InputKey.Right);
+        display.Present(160, 90, shader, null, false, menu, timing);
+        if (output.Length == 0) throw new InvalidOperationException("Missing page on paused frame.");
+        output.SetLength(0);
+        Press(menu, InputKey.F9);
+        display.Present(160, 90, shader, null, false, menu, timing);
         if (output.Length == 0) throw new InvalidOperationException("Missing paused statistics.");
 
         output.SetLength(0);
-        Press(settings, InputKey.F10);
-        display.Present(160, 90, shader, null, false, settings, timing);
+        Press(menu, InputKey.F10);
+        display.Present(160, 90, shader, null, false, menu, timing);
         var cleared = Encoding.UTF8.GetString(output.ToArray());
         if (!cleared.Contains("38;2;0;0;0m", StringComparison.Ordinal) || shader.AccumulatedFrames != 1)
             throw new InvalidOperationException("Hiding the overlay did not restore the paused frame.");
         output.SetLength(0);
-        Press(settings, InputKey.F10);
-        display.Present(160, 90, shader, null, false, settings, timing);
+        Press(menu, InputKey.F10);
+        display.Present(160, 90, shader, null, false, menu, timing);
         if (output.Length == 0) throw new InvalidOperationException("Overlay was not restored.");
     }
 }

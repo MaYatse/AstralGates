@@ -4,7 +4,8 @@ internal static class Program
 {
     private const string Usage = $"""
         Usage: AstralGates [--console | --lxui [width height] | {GifRenderCommand.Usage}]
-          --console               Interactive terminal (default, F9 statistics, F10 toggle overlay)
+          --console               Interactive terminal (default, F1 camera, F2 menu, F9 stats, F10 overlay)
+                                  Use arrows to navigate, Enter to change a setting, Esc to close
           --lxui [width height]   Open a scene preview in LXUI (default 960x540)
           --gif                   Export an animated GIF
           --help, -h              Show this help
