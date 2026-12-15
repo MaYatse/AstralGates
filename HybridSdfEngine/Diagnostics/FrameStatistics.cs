@@ -1,11 +1,13 @@
-namespace AstralGates;
+using HybridSdfEngine.Render;
 
-internal readonly record struct FrameTiming(int Fps, double PrepareMs, double RenderMs, double PresentMs,
+namespace HybridSdfEngine.Diagnostics;
+
+public readonly record struct FrameTiming(int Fps, double PrepareMs, double RenderMs, double PresentMs,
     double P95Ms = 0, int OverBudget = 0, int Count = 0, int Dropped = 0, int QueueDepth = 0);
 
-internal sealed class FrameStatistics
+public sealed class FrameStatistics(double targetMs = FrameBudget.DefaultTargetMs)
 {
-    internal const int Window = 120;
+    public const int Window = 120;
     private readonly double[] _times = new double[Window], _sorted = new double[Window];
     private int _next, _count, _late, _frames, _lastDropped;
     private double _start, _prepare, _render, _present;
@@ -17,8 +19,8 @@ internal sealed class FrameStatistics
         _prepare += cost.PrepareMs;
         _render += cost.RenderMs;
         _present += cost.Output.TotalMs;
-        if (_times[_next] > FrameBudget.TargetMs) _late--;
-        if (cost.TotalMs > FrameBudget.TargetMs) _late++;
+        if (_times[_next] > targetMs) _late--;
+        if (cost.TotalMs > targetMs) _late++;
         _times[_next] = cost.TotalMs;
         _next = (_next + 1) % Window;
         _count = Math.Min(Window, _count + 1);

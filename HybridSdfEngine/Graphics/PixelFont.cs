@@ -1,9 +1,9 @@
-namespace AstralGates;
+namespace HybridSdfEngine.Graphics;
 
 /// <summary>Five-row bitmap font for the terminal's half-block pixel grid.</summary>
-internal static class PixelFont
+public static class PixelFont
 {
-    internal const int Height = 5;
+    public const int Height = 5;
 
     public static int Measure(string text)
     {
@@ -14,6 +14,8 @@ internal static class PixelFont
 
     public static void Draw(Span<int> pixels, int stride, int x, int y, double scale, string text, int color)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(stride);
+        if (!double.IsFinite(scale) || scale < 1) throw new ArgumentOutOfRangeException(nameof(scale));
         foreach (char c in text)
         {
             int width = Width(c);
@@ -41,7 +43,10 @@ internal static class PixelFont
                 if ((bits & (1 << bit)) == 0) continue;
                 int x0 = left + Edge(col, scaledWidth, width);
                 int x1 = left + Edge(col + 1, scaledWidth, width);
-                for (int line = y0; line < y1; line++)
+                x0 = Math.Max(0, x0);
+                x1 = Math.Min(stride, x1);
+                if (x1 <= x0) continue;
+                for (int line = Math.Max(0, y0); line < Math.Min(pixels.Length / stride, y1); line++)
                     pixels.Slice(line * stride + x0, x1 - x0).Fill(color);
             }
         }

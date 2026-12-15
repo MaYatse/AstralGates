@@ -14,34 +14,34 @@ internal static class FrameBenchmarks
 
     private readonly record struct Sample(FrameCost Cost, double MaskMs, int Refined);
 
-    public static void Run()
+    public static async Task RunAsync()
     {
         Console.WriteLine($"Demo, {Environment.ProcessorCount} logical processors, {Warmup} warmup + {Frames} frames, counting sink.");
         foreach (int width in new[] { 160, 320, 640 })
         {
             int height = width * 9 / 16;
-            Console.WriteLine(Measure(new(width, height)));
-            Console.WriteLine(Measure(new(width, height, Bsdf: true)));
+            Console.WriteLine(await MeasureAsync(new(width, height)));
+            Console.WriteLine(await MeasureAsync(new(width, height, Bsdf: true)));
         }
-        Console.WriteLine(Measure(new(640, 360, Moving: false)));
-        foreach (int scale in new[] { 75, 50 }) Console.WriteLine(Measure(new(640, 360, Scale: scale)));
-        foreach (int aa in new[] { 2, 4, 0 }) Console.WriteLine(Measure(new(640, 360, aa)));
-        Console.WriteLine(Measure(new(640, 360, Aa: 0, Auto: true), pace: true));
+        Console.WriteLine(await MeasureAsync(new(640, 360, Moving: false)));
+        foreach (int scale in new[] { 75, 50 }) Console.WriteLine(await MeasureAsync(new(640, 360, Scale: scale)));
+        foreach (int aa in new[] { 2, 4, 0 }) Console.WriteLine(await MeasureAsync(new(640, 360, aa)));
+        Console.WriteLine(await MeasureAsync(new(640, 360, Aa: 0, Auto: true), pace: true));
     }
 
     // Only the explicit terminal benchmark writes frames to an interactive console.
-    public static void Terminal()
+    public static async Task TerminalAsync()
     {
         if (Console.IsOutputRedirected)
         {
-            Console.Error.WriteLine("--terminal requires a real terminal and unredirected stdout.");
+            await Console.Error.WriteLineAsync("--terminal requires a real terminal and unredirected stdout.");
             Environment.ExitCode = 2;
             return;
         }
-        var (w, h) = ConsoleRenderer.GetResolution();
+        var (w, h) = ConsoleOutput.TerminalSize();
         var profile = new Profile(w, h);
-        string sink = Measure(profile, pace: true);
-        string live = Measure(profile, pace: true, terminal: true);
+        string sink = await MeasureAsync(profile, pace: true);
+        string live = await MeasureAsync(profile, pace: true, terminal: true);
         Console.WriteLine();
         Console.WriteLine($"Terminal {Console.WindowWidth}x{Console.WindowHeight}, {Frames} frames, 60 Hz target");
         Console.WriteLine(sink);
@@ -52,52 +52,55 @@ internal static class FrameBenchmarks
     {
         var menu = new DebugMenu();
         var settings = menu.Settings;
-        if (profile.Bsdf) settings.ToggleMode();
-        if (profile.Scale <= 75) settings.CycleScale();
-        if (profile.Scale == 50) settings.CycleScale();
-        int presses = profile.Aa switch { 1 => 0, 2 => 1, 4 => 2, _ => 3 };
-        for (int i = 0; i < presses; i++) settings.CycleSsaa();
-        if (profile.Auto) settings.ToggleAutoScale();
+        settings.Mode = profile.Bsdf ? RenderMode.Bsdf : RenderMode.Realtime;
+        settings.ScalePercent = profile.Scale;
+        settings.AntiAliasing = profile.Aa switch
+        {
+            2 => AntiAliasing.Ssaa2,
+            4 => AntiAliasing.Ssaa4,
+            0 => AntiAliasing.Adaptive,
+            _ => AntiAliasing.Off
+        };
+        settings.AutoScale = profile.Auto;
         return menu;
     }
 
-    private static string Measure(Profile profile, bool pace = false, bool terminal = false)
+    private static async Task<string> MeasureAsync(Profile profile, bool pace = false, bool terminal = false)
     {
         var demo = new DemoScene { Angle = 10f };
-        var pipeline = new RenderPipeline(demo);
+        var pipeline = demo.CreatePipeline();
         demo.Update(0);
         if (!profile.Bsdf) demo.BakeEnvironment(pipeline.RealtimeRenderer);
         pipeline.Renderer.Seed = 12345;
         var renderer = new FrameRenderer(pipeline);
         var menu = Configure(profile);
-        using var display = terminal ? new ConsoleRenderer() : new ConsoleRenderer(Stream.Null);
+        var overlay = new CheckOverlay(menu);
+        using var display = terminal ? new ConsoleOutput() : new ConsoleOutput(Stream.Null, profile.Width, profile.Height);
         using var counters = new TraceCounters();
         pipeline.Renderer.Tracer.Counters = counters;
         var samples = new Sample[Frames];
 
-        Sample Draw(int frame)
+        async ValueTask<Sample> DrawAsync(int frame)
         {
             long start = Stopwatch.GetTimestamp();
             demo.Time = 3f + frame / 60f;
             demo.Update(1f / 60);
             pipeline.Camera.SetRotation(profile.Moving ? frame * 0.001f : 0f, 0);
             double update = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-            var pixels = renderer.Render(menu.Settings, profile.Width, profile.Height, SceneChanges.Transform);
-            var output = display.Present(profile.Width, profile.Height, renderer.Shader, pixels, false, menu, default);
-            var cost = new FrameCost(update, renderer.PreparationMs, renderer.RenderMs, output,
-                Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            var cost = await renderer.RenderToAsync(menu.Settings, display, SceneChanges.Transform, overlay, update)
+                ?? throw new InvalidOperationException("Missing animated frame.");
             menu.Settings.Observe(cost);
             var aa = renderer.Shader.LastAdaptive;
             return new(cost, aa.MaskMs, aa.Refined);
         }
 
-        for (int i = 0; i < Warmup; i++) Draw(i);
+        for (int i = 0; i < Warmup; i++) await DrawAsync(i);
         var before = counters.Totals();
         long allocation = GC.GetTotalAllocatedBytes(true);
         long origin = Stopwatch.GetTimestamp();
         for (int i = 0; i < Frames; i++)
         {
-            samples[i] = Draw(i + Warmup);
+            samples[i] = await DrawAsync(i + Warmup);
             if (pace) Pace(origin, i + 1);
         }
         double elapsed = Stopwatch.GetElapsedTime(origin).TotalSeconds;
@@ -111,7 +114,7 @@ internal static class FrameBenchmarks
 
     private static void Pace(long origin, int frame)
     {
-        double deadline = frame * FrameBudget.TargetMs;
+        double deadline = frame * FrameBudget.DefaultTargetMs;
         double remaining = deadline - Stopwatch.GetElapsedTime(origin).TotalMilliseconds;
         if (remaining > 2) Thread.Sleep((int)remaining - 1);
         while (Stopwatch.GetElapsedTime(origin).TotalMilliseconds < deadline) Thread.Yield();
@@ -125,7 +128,7 @@ internal static class FrameBenchmarks
             return (values[Frames / 2 - 1] + values[Frames / 2]) * 0.5;
         }
 
-        int late = samples.Count(x => x.Cost.TotalMs > FrameBudget.TargetMs);
+        int late = samples.Count(x => x.Cost.TotalMs > FrameBudget.DefaultTargetMs);
         int writes = samples.Count(x => x.Cost.Output.Bytes > 0);
         double p95 = samples.Select(x => x.Cost.TotalMs).Order().ElementAt((int)Math.Ceiling(Frames * 0.95) - 1);
         string aa = p.Aa == 0 ? "adaptive" : $"{p.Aa}x";

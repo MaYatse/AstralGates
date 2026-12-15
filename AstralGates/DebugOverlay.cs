@@ -1,5 +1,7 @@
 using System.Globalization;
 using HybridSdfEngine.Render;
+using HybridSdfEngine.Graphics;
+using HybridSdfEngine.Diagnostics;
 
 namespace AstralGates;
 
@@ -24,7 +26,12 @@ internal sealed class DebugOverlay
     internal int Height { get; private set; }
     internal ReadOnlySpan<int> Pixels => _pixels.AsSpan(0, _width * Height);
 
-    public bool Update(int width, int height, Shader shader, bool input, DebugMenu menu, FrameTiming timing)
+    public void Draw(Canvas canvas)
+    {
+        if (Height > 0) canvas.DrawRgb(0, canvas.Height - Height, canvas.Width, Height, Pixels);
+    }
+
+    public bool Update(FrameInfo info, bool input, DebugMenu menu, FrameTiming timing)
     {
         if (menu.Hidden)
         {
@@ -35,9 +42,9 @@ internal sealed class DebugOverlay
         }
 
         var settings = menu.Settings;
-        var status = new Status(width, height, shader.ResolutionX, shader.ResolutionY, input,
+        var status = new Status(info.Width, info.Height, info.RenderWidth, info.RenderHeight, input,
             settings.ScalePercent, settings.Ssaa, settings.Mode, settings.DenoisingEnabled,
-            settings.AutoScale, shader.AccumulatedFrames, settings.Paused,
+            settings.AutoScale, info.AccumulatedFrames, menu.Paused,
             settings.Progressive, settings.AdaptiveSsaa, menu.IsOpen ? menu.Selected : null,
             menu.ShowStats && !menu.IsOpen ? timing : null);
         if (_last == status) return false;
@@ -112,7 +119,7 @@ internal sealed class DebugOverlay
     private void DrawItem(DebugMenu.Item item, DebugMenu menu)
     {
         bool available = item.Available(menu.Settings);
-        string value = available ? item.Value(menu.Settings) : "-";
+        string value = available ? item.Value(menu) : "-";
         string text = $"{item.Label} {value}";
         if (item == menu.Selected) Add($"> {text}", Highlight);
         else Add(text, available ? Text : Muted);
@@ -129,7 +136,7 @@ internal sealed class DebugOverlay
         }
         var item = menu.Selected;
         bool available = item.Available(menu.Settings);
-        string value = available ? item.Value(menu.Settings) : "-";
+        string value = available ? item.Value(menu) : "-";
         string text = $"{item.Label} {value}";
         string hint = $"↑↓ {text}";
         if (Fits(hint)) Add(hint, Highlight);

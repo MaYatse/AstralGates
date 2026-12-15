@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Numerics;
-using HybridSdfEngine.Render;
 using HybridSdfEngine.SDF;
 using HybridSdfEngine.SDF.Light;
 using HybridSdfEngine.SDF.Objects;

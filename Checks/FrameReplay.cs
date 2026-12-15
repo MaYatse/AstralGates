@@ -23,11 +23,10 @@ internal static class FrameReplay
     {
         var demo = new DemoScene { Time = 3, Angle = 10 };
         demo.Update(0);
-        var pipeline = new RenderPipeline(demo);
+        var pipeline = demo.CreatePipeline();
         pipeline.Renderer.Seed = 12345;
-        var settings = new RenderSettings();
-        if (mode == RenderMode.Bsdf) settings.ToggleMode();
-        else demo.BakeEnvironment(pipeline.RealtimeRenderer, 8, 8);
+        var settings = new RenderSettings { Mode = mode };
+        if (mode == RenderMode.Realtime) demo.BakeEnvironment(pipeline.RealtimeRenderer, 8, 8);
         var renderer = new FrameRenderer(pipeline);
         var hashes = new List<string>();
         foreach (int width in new[] { 160, 320, 640 })
@@ -50,12 +49,12 @@ internal static class FrameReplay
             Record("moving", SceneChanges.Transform);
             if (mode != RenderMode.Bsdf) continue;
 
-            settings.ToggleProgressive();
+            settings.Progressive = true;
             Record("paused-1");
             Record("paused-2");
             if (renderer.Shader.AccumulatedFrames != 2 || pipeline.Renderer.Seed != 12345)
                 throw new InvalidOperationException("Unexpected replay history.");
-            settings.TogglePause();
+            settings.Progressive = false;
         }
         return hashes;
     }

@@ -1,3 +1,5 @@
+using HybridSdfEngine.Diagnostics;
+using HybridSdfEngine.Render;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -10,7 +12,7 @@ namespace HybridSdfEngine.Export;
 /// Streams display-space RGB frames to FFmpeg. Call CompleteAsync to publish the GIF;
 /// disposing an incomplete writer cancels it. Use one caller at a time.
 /// </summary>
-public sealed class GifWriter : IAsyncDisposable
+public sealed class GifWriter : IAsyncDisposable, IFrameOutput
 {
     private readonly Process _encoder;
     private readonly Task<string> _errors;
@@ -78,6 +80,17 @@ public sealed class GifWriter : IAsyncDisposable
                 $"Could not start FFmpeg '{ffmpegPath}'. Install FFmpeg and add it to PATH, or provide its executable path.", error);
         }
         _errors = _encoder.StandardError.ReadToEndAsync();
+    }
+
+    public (int Width, int Height) GetResolution() => (Width, Height);
+
+    public async ValueTask<OutputTiming> PresentAsync(FrameImage frame, CancellationToken cancellationToken)
+    {
+        if (frame.Width != Width || frame.Height != Height)
+            throw new ArgumentException("The frame must match the GIF dimensions.", nameof(frame));
+        long start = Stopwatch.GetTimestamp();
+        await WriteFrameAsync(frame.Pixels, cancellationToken).ConfigureAwait(false);
+        return new OutputTiming(0, Stopwatch.GetElapsedTime(start).TotalMilliseconds, _rgb.Length);
     }
 
     /// <summary>

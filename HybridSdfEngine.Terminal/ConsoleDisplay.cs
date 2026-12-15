@@ -120,8 +120,15 @@ public sealed class ConsoleDisplay : IDisposable
     /// <summary>Scales source pixels to the output pixel grid with nearest-neighbor sampling before half-block encoding.</summary>
     public void ColoredGraphic(int sourceWidth, int sourceHeight, Vector3[] colors, int outputWidth, int outputHeight)
     {
+        ArgumentNullException.ThrowIfNull(colors);
+        ColoredGraphic(sourceWidth, sourceHeight, colors.AsSpan(), outputWidth, outputHeight);
+    }
+
+    internal void ColoredGraphic(int sourceWidth, int sourceHeight, ReadOnlySpan<Vector3> colors, int outputWidth, int outputHeight)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        Validate(sourceWidth, sourceHeight, colors);
+        if (colors.Length < PixelCount(sourceWidth, sourceHeight))
+            throw new ArgumentException("Pixel array is smaller than the frame.", nameof(colors));
         int count = PixelCount(outputWidth, outputHeight);
         Prepare(outputWidth, outputHeight, count, colored: true);
         if (sourceWidth == outputWidth && sourceHeight == outputHeight)

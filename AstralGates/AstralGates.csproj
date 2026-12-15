@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HybridSdfEngine\HybridSdfEngine.csproj" />
+    <ProjectReference Include="..\HybridSdfEngine.Terminal\HybridSdfEngine.Terminal.csproj" />
   </ItemGroup>
 
   <ItemGroup>

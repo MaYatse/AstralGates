@@ -20,6 +20,8 @@ public sealed class DemoScene
     public float Angle { get; set; }
     public Scene Scene { get; }
 
+    public RenderPipeline CreatePipeline() => new(Scene, new Camera { Position = new(0, 1, -10) });
+
     public DemoScene()
     {
 #if PRIKOL

@@ -1,19 +1,19 @@
 using System.Numerics;
 using System.Text;
 using HybridSdfEngine.Input;
-using HybridSdfEngine.Render;
+using HybridSdfEngine.SDF;
 
 namespace AstralGates.Checks;
 
 internal static class OverlayChecks
 {
-    internal static void Run()
+    internal static async Task RunAsync()
     {
         CheckScaling();
         CheckSmallWindows();
         CheckMenuRendering();
         CheckComposition();
-        CheckPausedFrame();
+        await CheckPausedFrameAsync();
         Console.WriteLine("Overlay scaling, clipping and paused frame updates passed.");
     }
 
@@ -25,6 +25,9 @@ internal static class OverlayChecks
         menu.HandleInput(input.ReadFrame());
     }
 
+    private static FrameInfo Info(int width, int height, Shader shader) =>
+        new(width, height, shader.ResolutionX, shader.ResolutionY, shader.AccumulatedFrames);
+
     private static void CheckScaling()
     {
         var overlay = new DebugOverlay();
@@ -34,11 +37,11 @@ internal static class OverlayChecks
         {
             int width = 160 * scale, height = 90 * scale;
             shader.SetResolution(menu.Settings.Scale(width), menu.Settings.Scale(height));
-            overlay.Update(width, height, shader, false, menu, default);
+            overlay.Update(Info(width, height, shader), false, menu, default);
             CheckFontHeight(overlay, width, scale);
-            menu.Settings.CycleScale();
+            menu.Settings.ScalePercent = scale == 1 ? 75 : 50;
             shader.SetResolution(menu.Settings.Scale(width), menu.Settings.Scale(height));
-            overlay.Update(width, height, shader, false, menu, default);
+            overlay.Update(Info(width, height, shader), false, menu, default);
             CheckFontHeight(overlay, width, scale);
         }
     }
@@ -57,13 +60,13 @@ internal static class OverlayChecks
         var overlay = new DebugOverlay();
         var menu = new DebugMenu();
         var shader = new Shader(1, 1, (_, _) => Vector3.Zero);
-        menu.Settings.ToggleMode();
-        menu.Settings.ToggleProgressive();
+        menu.Settings.Mode = RenderMode.Bsdf;
+        menu.Settings.Progressive = true;
         foreach (var (w, h) in new[] { (1, 1), (12, 7), (80, 44), (120, 60), (239, 134), (523, 96) })
         {
             for (int i = 0; i < 2; i++)
             {
-                overlay.Update(w, h, shader, true, menu, new FrameTiming(60, 0.1, 12.34, 1.5, 16.78, 12, 120, 4, 1));
+                overlay.Update(Info(w, h, shader), true, menu, new FrameTiming(60, 0.1, 12.34, 1.5, 16.78, 12, 120, 4, 1));
                 if (overlay.Height > h || overlay.Pixels.Length != w * overlay.Height || (w >= 80 && overlay.Height == 0))
                     throw new InvalidOperationException("Overlay did not fit the output grid.");
                 Press(menu, InputKey.F9);
@@ -78,7 +81,7 @@ internal static class OverlayChecks
         var shader = new Shader(80, 45, (_, _) => Vector3.Zero);
         foreach (var (w, h) in new[] { (1, 1), (64, 32), (80, 44), (160, 90), (239, 134), (640, 360) })
         {
-            overlay.Update(w, h, shader, false, menu, default);
+            overlay.Update(Info(w, h, shader), false, menu, default);
             if (w == 160 && overlay.Height != 7) throw new InvalidOperationException("Expanded status strip.");
             Press(menu, InputKey.F2);
             for (int page = 0; page < DebugMenu.PageCount; page++)
@@ -94,11 +97,11 @@ internal static class OverlayChecks
     {
         for (int i = 0; i < menu.Items.Length; i++)
         {
-            if (!overlay.Update(width, height, shader, false, menu, default) || overlay.Height > height)
+            if (!overlay.Update(Info(width, height, shader), false, menu, default) || overlay.Height > height)
                 throw new InvalidOperationException("Menu update or clipping failed.");
             if (width >= 64 && !overlay.Pixels.Contains(DebugOverlay.Highlight))
                 throw new InvalidOperationException($"Missing {menu.Title} selection at {width}x{height}.");
-            if (overlay.Update(width, height, shader, false, menu, default))
+            if (overlay.Update(Info(width, height, shader), false, menu, default))
                 throw new InvalidOperationException("Rebuilt unchanged menu.");
             Press(menu, InputKey.Down);
         }
@@ -128,43 +131,50 @@ internal static class OverlayChecks
             throw new InvalidOperationException("Counted a skipped write.");
     }
 
-    private static void CheckPausedFrame()
+    private static async Task CheckPausedFrameAsync()
     {
         using var output = new MemoryStream();
-        using var display = new ConsoleRenderer(output);
+        using var display = new ConsoleOutput(output, 160, 90);
         var menu = new DebugMenu();
-        menu.Settings.TogglePause();
-        var shader = new Shader(80, 45, (_, _) => Vector3.Zero);
-        var scene = shader.RenderProgressive();
-        var timing = new FrameTiming(60, 0.1, 12.34, 1.5);
-        display.Present(160, 90, shader, scene, false, menu, timing);
-        if (output.Length == 0 || scene.Any(pixel => pixel != Vector3.Zero))
+        var settings = menu.Settings;
+        settings.Mode = RenderMode.Bsdf;
+        settings.Progressive = true;
+        settings.ScalePercent = 50;
+        var pipeline = new RenderPipeline(new Scene([]), new Camera());
+        pipeline.Renderer.BackgroundColor = Vector3.Zero;
+        var renderer = new FrameRenderer(pipeline);
+        var shader = renderer.Shader;
+        var overlay = new CheckOverlay(menu, new FrameTiming(60, 0.1, 12.34, 1.5));
+        ValueTask<FrameCost?> Present() => renderer.RenderToAsync(settings, display, SceneChanges.None, overlay);
+        for (int i = 0; i < 64 && !shader.Converged; i++) await Present();
+        int passes = shader.AccumulatedFrames;
+        if (output.Length == 0 || !shader.Converged || shader.RenderProgressive().Any(pixel => pixel != Vector3.Zero))
             throw new InvalidOperationException("Missing frame or changed source pixels.");
 
         output.SetLength(0);
-        display.Present(160, 90, shader, null, false, menu, timing);
+        await Present();
         if (output.Length != 0) throw new InvalidOperationException("Unchanged overlay was sent twice.");
         Press(menu, InputKey.F2);
-        display.Present(160, 90, shader, null, false, menu, timing);
+        await Present();
         if (output.Length == 0) throw new InvalidOperationException("Missing menu on paused frame.");
         output.SetLength(0);
         Press(menu, InputKey.Right);
-        display.Present(160, 90, shader, null, false, menu, timing);
+        await Present();
         if (output.Length == 0) throw new InvalidOperationException("Missing page on paused frame.");
         output.SetLength(0);
         Press(menu, InputKey.F9);
-        display.Present(160, 90, shader, null, false, menu, timing);
+        await Present();
         if (output.Length == 0) throw new InvalidOperationException("Missing paused statistics.");
 
         output.SetLength(0);
         Press(menu, InputKey.F10);
-        display.Present(160, 90, shader, null, false, menu, timing);
+        await Present();
         var cleared = Encoding.UTF8.GetString(output.ToArray());
-        if (!cleared.Contains("38;2;0;0;0m", StringComparison.Ordinal) || shader.AccumulatedFrames != 1)
+        if (!cleared.Contains("38;2;0;0;0m", StringComparison.Ordinal) || shader.AccumulatedFrames != passes)
             throw new InvalidOperationException("Hiding the overlay did not restore the paused frame.");
         output.SetLength(0);
         Press(menu, InputKey.F10);
-        display.Present(160, 90, shader, null, false, menu, timing);
+        await Present();
         if (output.Length == 0) throw new InvalidOperationException("Overlay was not restored.");
     }
 }

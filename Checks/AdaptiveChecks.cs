@@ -1,4 +1,3 @@
-using HybridSdfEngine.Render;
 using HybridSdfEngine.SDF;
 using HybridSdfEngine.SDF.Objects;
 using HybridSdfEngine.SDF.Tracing;
@@ -78,7 +77,8 @@ internal static class AdaptiveChecks
     {
         const int width = 160, height = 90, frames = 10;
         var demo = new DemoScene { Time = 7.5f, Angle = 10 };
-        var pipeline = new RenderPipeline(demo) { Mode = RenderMode.Realtime };
+        var pipeline = demo.CreatePipeline();
+        pipeline.Mode = RenderMode.Realtime;
         demo.Update(0);
         demo.BakeEnvironment(pipeline.RealtimeRenderer, 8, 8);
         var shader = new Shader(width, height, pipeline.RenderPixel, pipeline.RenderSample);

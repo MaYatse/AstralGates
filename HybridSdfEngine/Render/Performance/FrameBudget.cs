@@ -1,20 +1,19 @@
-using HybridSdfEngine.SDF;
+using HybridSdfEngine.Diagnostics;
 
-namespace AstralGates;
-
-internal readonly record struct OutputTiming(double EncodeMs, double WriteMs, int Bytes)
-{
-    public double TotalMs => EncodeMs + WriteMs;
-}
-
-internal readonly record struct FrameCost(double UpdateMs, double PrepareMs, double RenderMs,
-    OutputTiming Output, double TotalMs);
+namespace HybridSdfEngine.Render;
 
 /// <summary>Adjust one control at a time. Never trade image quality for a blocked output stream.</summary>
-internal sealed class FrameBudget
+public sealed class FrameBudget
 {
-    internal const double TargetMs = 1000d / 60;
-    private const double ReserveMs = 1;
+    public const double DefaultTargetMs = 1000d / 60;
+    public double TargetMs { get; }
+
+    public FrameBudget(int targetFps = 60)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(targetFps);
+        TargetMs = 1000d / targetFps;
+    }
+    private double ReserveMs => Math.Min(1, TargetMs * 0.1);
     private const int DownFrames = 4, UpFrames = 16;
     public const int MaxAdaptivePercent = 10;
     private const int AdaptiveStep = 2;
@@ -59,28 +58,5 @@ internal sealed class FrameBudget
         else if (scale < 100) return 5;
         else if (adaptive) AdaptivePercent = Math.Min(MaxAdaptivePercent, AdaptivePercent + AdaptiveStep);
         return 0;
-    }
-}
-
-/// <summary>Coalesce pending scene changes before tracing. Retain at most the latest scene state.</summary>
-internal sealed class FrameQueue
-{
-    private SceneChanges _pending;
-    private double _lastStart = double.NegativeInfinity;
-    public int Depth => _pending == SceneChanges.None ? 0 : 1;
-    public int Dropped { get; private set; }
-
-    public bool TryTake(double nowMs, int interval, ref SceneChanges changes, int skippedUpdates = 0)
-    {
-        Dropped += skippedUpdates;
-        if (changes != SceneChanges.None && _pending != SceneChanges.None) Dropped++;
-        _pending |= changes;
-        if (interval > 1 && nowMs - _lastStart < interval * FrameBudget.TargetMs)
-            return false;
-
-        changes = _pending;
-        _pending = SceneChanges.None;
-        if (changes != SceneChanges.None || interval > 1) _lastStart = nowMs;
-        return true;
     }
 }

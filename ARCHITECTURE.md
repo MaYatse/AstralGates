@@ -1,8 +1,15 @@
 # Архитектура AstralGates
 
-`AstralGates` отвечает за демонстрационную сцену, управление камерой, цикл,
-экспорт и настройки качества. `HybridSdfEngine` содержит геометрию, материалы,
-освещение, трассировку, построение изображения и адаптеры ввода и терминала.
+| Проект | Ответственность |
+|---|---|
+| [HybridSdfEngine](HybridSdfEngine/HybridSdfEngine.csproj) | Цикл игры, время, контракты ввода и вывода, сцена, трассировка, качество, статистика, холст, RGBA и экспорт GIF |
+| [HybridSdfEngine.Terminal](HybridSdfEngine.Terminal/HybridSdfEngine.Terminal.csproj) | Адаптеры SharpHook, ANSI и обработка Ctrl+C |
+| [AstralGates](AstralGates/AstralGatesGame.cs) | Игровая сцена, анимация, управление камерой, меню, интерфейс, окно LXUI и параметры экспорта |
+| [EngineChecks](EngineChecks/ProbeGame.cs) | Самостоятельная игра для проверки публичного API. Единственная ссылка на проект ведёт в ядро |
+| [Checks](Checks/README.md) | Проверки AstralGates, регрессии рендера и замеры производительности |
+
+Ядро не зависит от AstralGates, SharpHook и LXUI. Для загрузки изображений используется
+StbImageSharp. Внешний FFmpeg запускается только при создании `GifWriter`.
 
 ## Запуск и проверка
 
@@ -13,6 +20,7 @@ dotnet run -c Release --project AstralGates
 dotnet run -c Release --project AstralGates -- --lxui
 dotnet run -c Release --project AstralGates -- --lxui 1280 720
 dotnet run -c Release --project AstralGates -- --help
+dotnet run -c Release --project EngineChecks
 dotnet run -c Release --project Checks
 dotnet run -c Release --project Checks -- --bench
 dotnet run -c Release --project Checks -- --frames
@@ -41,35 +49,65 @@ dotnet run -c Release --project Checks -- --terminal
 F2 открывает [меню отладки](AstralGates/Input/README.md) с вкладками Render,
 Scale и Playback. F10 скрывает и возвращает отладочную панель.
 
+## Как запустить другую игру
+
+Добавьте ссылку на `HybridSdfEngine.csproj` и унаследуйте класс игры от
+[Game](HybridSdfEngine/Core/Game.cs). В конструктор передайте конвейер с собственной
+сценой и камерой. Реализуйте `Update(GameTime)` и верните флаги изменений сцены.
+В [примере](EngineChecks/ProbeGame.cs) игра сама завершает работу через `Exit()`.
+
+```csharp
+var game = new MyGame();
+var output = new RgbaOutput(320, 180);
+await game.RunAsync(output, cancellationToken: token);
+```
+
+`RunAsync` запускает одну сессию. После `Initialize` движок запускает переданный
+`IInputSource`, если он есть. При выходе, отмене или ошибке вызывается `Shutdown`.
+Владелец ввода и вывода освобождает их после завершения сессии. Для терминала
+это делает [TerminalHost](HybridSdfEngine.Terminal/TerminalHost.cs).
+
 ## Жизненный цикл кадра
 
-За итерацию `GameLoop` читает один снимок ввода. `DebugMenu` обрабатывает
-навигацию и передаёт изменения в `RenderSettings`. Пока меню открыто, камера
-не получает ввод. Переключение вкладок сохраняет историю рендера. Цикл выполняет
-шаги анимации по 1/60 секунды. После паузы учитывается максимум 0,1 секунды.
-`FrameRenderer` сопоставляет камеру, размер, настройки и сцену с предыдущим
-кадром. Если ничего не изменилось и накопление завершено, цикл пропускает
-трассировку. При этом он продолжает читать ввод. `ConsoleRenderer` использует
-последний кадр для обновления панели на паузе. Если и панель осталась прежней,
-вывод в терминал пропускается.
+1. [EngineLoop](HybridSdfEngine/Core/EngineLoop.cs) читает ввод. В AstralGates
+   `HandleInput` передаёт его меню или контроллеру камеры. Пауза и порядок
+   переключения параметров принадлежат игре.
+2. Симуляция получает фиксированный шаг `1 / updateRate` секунды. За одну итерацию
+   учитывается до 0,1 с реального времени. На паузе долг не накапливается.
+3. [FrameQueue](HybridSdfEngine/Render/Performance/FrameQueue.cs) объединяет изменения
+   до следующего кадра. Целевой темп `targetFps` задаётся отдельно. По умолчанию оба
+   значения равны 60. На паузе ограничитель пропускает обновления панели и накопление.
+4. [FrameRenderer](HybridSdfEngine/Render/Pipeline/FrameRenderer.cs) сравнивает сцену,
+   камеру и параметры с предыдущим кадром. При необходимости подготавливает индексы,
+   сбрасывает историю, рассчитывает изображение и завершает все запросы к сцене.
+5. Если `UpdateOverlay` сообщил об изменении панели, движок может переиспользовать кадр.
+   `Draw` получает [Canvas](HybridSdfEngine/Graphics/Canvas.cs) в разрешении устройства.
+   Холст масштабирует сцену ближайшим соседом. При совпадении размеров копия требуется
+   только для редактирования пикселей. Интерфейс не меняет историю рендера.
+6. [IFrameOutput](HybridSdfEngine/Render/IFrameOutput.cs) получает готовое изображение.
+   Память действительна до завершения `PresentAsync`. Пока терминал асинхронно
+   передаёт кадр, игра может обрабатывать ввод и выполнять следующие шаги симуляции.
+   Движок ждёт освобождения буфера перед следующей трассировкой. Изменять геометрию
+   во время самой трассировки нельзя.
 
-При включённом Auto [FrameBudget](AstralGates/FrameBudget.cs) получает время от
-начала обработки ввода до завершения вывода. При перегрузке CPU он регулирует
-лимит адаптивного сглаживания и разрешение. При медленном выводе ограничивает
-частоту отправки. `FrameQueue` объединяет флаги изменений до следующей трассировки.
-Запись остаётся синхронной. [FrameStatistics](AstralGates/FrameStatistics.cs)
+При включённом Auto [FrameBudget](HybridSdfEngine/Render/Performance/FrameBudget.cs)
+учитывает стоимость кадра вместе с выводом. При перегрузке CPU он регулирует
+лимит адаптивного сглаживания и разрешение. При медленном выводе увеличивает
+интервал отправки. [FrameStatistics](HybridSdfEngine/Diagnostics/FrameStatistics.cs)
 считает P95 и превышения по последним 120 рассчитанным кадрам.
 
-`DebugOverlay` рисует текст после масштабирования сцены, до упаковки пикселей
-в символы терминала. Масштаб шрифта равен `max(1, min(width / 160, height / 90))`
-для итоговой сетки. Высота букв на сетке 160×90 составляет пять пикселей,
-на 320×180 — десять. Настройки Scale меняют только внутреннее разрешение сцены.
-В LXUI и при экспорте GIF панель не используется.
-Экспорт GIF сам задаёт время, использует BSDF и SSAA4.
+## Кадр без игрового цикла
 
-Универсальный конвейер принимает `Scene` и `Camera`. Обновление демосцены
-выполняет приложение. Прежние методы `UpdateScene`, `BakeRealtimeEnvironment`,
-`ShDr` и `ShDrSample` сохранены для совместимости.
+`FrameRenderer.RenderToAsync` обслуживает терминал, одиночный кадр LXUI и GIF.
+Для LXUI игра выбирает BSDF с одной выборкой и `RgbaOutput`. Для GIF задаёт шаг
+анимации и BSDF с SSAA ×4, передаёт кадры в `GifWriter` по очереди. Оба пути
+работают без панели и глобального ввода.
+
+[RenderPipeline](HybridSdfEngine/Render/Pipeline/RenderPipeline.cs) и `RenderMode`
+перешли в `HybridSdfEngine.Render`. Для игрового содержимого используйте
+`demo.CreatePipeline()`, `demo.Update(dt)` и `demo.BakeEnvironment(pipeline.RealtimeRenderer)`.
+Свойства `Time` и `Angle` находятся у `DemoScene`. Для собственной сцены достаточно
+следующего низкоуровневого вызова.
 
 ```csharp
 var pipeline = new RenderPipeline(scene, camera);

@@ -1,5 +1,4 @@
 using System.Numerics;
-using HybridSdfEngine.Render;
 using HybridSdfEngine.SDF;
 using HybridSdfEngine.SDF.Objects;
 
@@ -8,7 +7,7 @@ namespace AstralGates.Checks;
 internal sealed class RenderChecks
 {
     private readonly RenderSettings _settings = new();
-    private readonly RenderPipeline _pipeline = new();
+    private readonly RenderPipeline _pipeline = new DemoScene().CreatePipeline();
     private readonly FrameRenderer _renderer;
 
     public RenderChecks() => _renderer = new FrameRenderer(_pipeline);
@@ -31,20 +30,20 @@ internal sealed class RenderChecks
     {
         if (Render()?.Length != 67 * 37 || Render() != null) throw new InvalidOperationException("Duplicate frame.");
         if (Render(SceneChanges.Transform) == null) throw new InvalidOperationException("Dropped update.");
-        _settings.ToggleAutoScale();
+        _settings.AutoScale = true;
         for (int i = 0; i < 16 * 12; ++i) _settings.Observe(new(0, 0, 30, default, 30));
         if (_settings.ScalePercent != 50 || Render()?.Length != 34 * 19) throw new InvalidOperationException("Scale down.");
         for (int i = 0; i < 16 * 12; ++i) _settings.Observe(new(0, 0, 5, default, 5));
         if (_settings.ScalePercent != 100 || Render()?.Length != 67 * 37) throw new InvalidOperationException("Scale up.");
-        _settings.CycleScale();
+        _settings.ScalePercent = 75;
         if (_settings.AutoScale || _settings.ScalePercent != 75) throw new InvalidOperationException("Manual scale.");
     }
 
     private void CheckHistoryReset()
     {
-        _settings.ToggleMode();
-        _settings.ToggleProgressive();
-        if (!_settings.Paused || !_settings.Progressive) throw new InvalidOperationException("Static accumulation.");
+        _settings.Mode = RenderMode.Bsdf;
+        _settings.Progressive = true;
+        if (!_settings.Progressive) throw new InvalidOperationException("Static accumulation.");
         uint seed = _pipeline.Renderer.Seed;
         var first = Render()!.ToArray();
         Render();
@@ -58,8 +57,8 @@ internal sealed class RenderChecks
 
     private void CheckConvergence()
     {
-        _settings.CycleSsaa();
-        _settings.ToggleDenoising();
+        _settings.AntiAliasing = AntiAliasing.Ssaa2;
+        _settings.SpatialDenoising = true;
         for (int i = 0; i < 64; ++i)
         {
             var pixels = Render();
@@ -67,8 +66,8 @@ internal sealed class RenderChecks
             if (pixels.Any(p => !float.IsFinite(p.LengthSquared()))) throw new InvalidOperationException("Invalid progressive result.");
         }
         if (!_renderer.Shader.Converged || Render() != null) throw new InvalidOperationException("No convergence.");
-        _settings.TogglePause();
-        if (_settings.Progressive || _settings.Paused || Render() == null || _renderer.Shader.AccumulatedFrames != 0)
+        _settings.Progressive = false;
+        if (_settings.Progressive || Render() == null || _renderer.Shader.AccumulatedFrames != 0)
             throw new InvalidOperationException("Animation restart.");
     }
 
@@ -104,7 +103,7 @@ internal sealed class RenderChecks
     private static void CheckDisplay()
     {
         var demo = new DemoScene();
-        var exportPipeline = new RenderPipeline(demo);
+        var exportPipeline = demo.CreatePipeline();
         using var output = new MemoryStream();
         using var display = new ConsoleDisplay(output);
         var exported = new Shader(80, 45, exportPipeline.RenderPixel);

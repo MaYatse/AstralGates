@@ -2,7 +2,7 @@ using AstralGates.Checks;
 
 if (args.Contains("--terminal"))
 {
-    FrameBenchmarks.Terminal();
+    await FrameBenchmarks.TerminalAsync();
     return;
 }
 if (args.Contains("--frames"))
@@ -17,10 +17,12 @@ new RenderChecks().Run();
 BudgetChecks.Run();
 AdaptiveChecks.Run();
 MenuChecks.Run();
-OverlayChecks.Run();
+await OverlayChecks.RunAsync();
+await OutputChecks.RunAsync();
+await GameChecks.RunAsync();
 FrameReplay.Run(print: false);
 if (args.Contains("--bench"))
 {
     Benchmarks.Run();
-    FrameBenchmarks.Run();
+    await FrameBenchmarks.RunAsync();
 }

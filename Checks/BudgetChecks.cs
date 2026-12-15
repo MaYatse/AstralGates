@@ -10,6 +10,7 @@ internal static class BudgetChecks
         CheckPolicy();
         CheckWindow();
         CheckQueue();
+        CheckCadence();
         CheckMenu();
         Console.WriteLine("Frame budget, output backpressure, rolling P95 and adaptive menu passed.");
     }
@@ -28,7 +29,7 @@ internal static class BudgetChecks
 
         Repeat(settings, cpu, 16);
         if (settings.ScalePercent != 100) throw new InvalidOperationException("Manual quality changed.");
-        settings.ToggleAutoScale();
+        settings.AutoScale = true;
         Repeat(settings, output, 4);
         if (settings.ScalePercent != 100 || settings.Budget.SendInterval < 2)
             throw new InvalidOperationException("Blocked output decreased resolution.");
@@ -44,8 +45,8 @@ internal static class BudgetChecks
         if (settings.ScalePercent != 100) throw new InvalidOperationException("Failed to restore resolution.");
         Repeat(settings, new FrameCost(3, 1, 12, new(1, 0, 20), 17), 4);
         if (settings.ScalePercent != 95) throw new InvalidOperationException("Frame overhead was ignored.");
-        settings.ToggleMode();
-        settings.ToggleProgressive();
+        settings.Mode = RenderMode.Bsdf;
+        settings.Progressive = true;
         Repeat(settings, cpu, 12);
         if (settings.ScalePercent != 95) throw new InvalidOperationException("Accumulation changed resolution.");
     }
@@ -68,25 +69,38 @@ internal static class BudgetChecks
     private static void CheckQueue()
     {
         var queue = new FrameQueue();
-        SceneChanges changes = SceneChanges.Transform;
-        if (!queue.TryTake(0, 2, ref changes)) throw new InvalidOperationException("First frame delayed.");
-        changes = SceneChanges.Lighting;
-        if (queue.TryTake(10, 2, ref changes) || queue.Depth != 1) throw new InvalidOperationException("No throttling.");
-        changes = SceneChanges.Transform;
-        if (queue.TryTake(20, 2, ref changes) || queue.Dropped != 1) throw new InvalidOperationException("Drop count.");
+        queue.Enqueue(SceneChanges.Transform);
+        if (!queue.TryTake(0, 2, out _)) throw new InvalidOperationException("First frame delayed.");
+        queue.Enqueue(SceneChanges.Lighting);
+        if (queue.TryTake(10, 2, out _) || queue.Depth != 1) throw new InvalidOperationException("No throttling.");
+        queue.Enqueue(SceneChanges.Transform);
+        if (queue.TryTake(20, 2, out _) || queue.Dropped != 1) throw new InvalidOperationException("Drop count.");
         var stats = new FrameStatistics();
         stats.Refresh(1, queue);
         if (stats.Timing.Dropped != 1 || stats.Timing.QueueDepth != 1)
             throw new InvalidOperationException("Pending update missing from statistics.");
-        changes = SceneChanges.None;
-        if (!queue.TryTake(34, 2, ref changes) || queue.Depth != 0 ||
+        if (!queue.TryTake(34, 2, out var changes) || queue.Depth != 0 ||
             changes != (SceneChanges.Lighting | SceneChanges.Transform))
             throw new InvalidOperationException("Lost pending update.");
-        changes = SceneChanges.Transform;
-        queue.TryTake(60, 1, ref changes, skippedUpdates: 2);
+        for (int i = 0; i < 3; i++) queue.Enqueue(SceneChanges.Transform);
+        if (!queue.TryTake(60, 1, out _)) throw new InvalidOperationException("Throttled after recovery.");
         stats.Refresh(1.5, queue);
         if (stats.Timing.Dropped != 2 || stats.Timing.QueueDepth != 0)
             throw new InvalidOperationException("Missed or duplicated skipped updates.");
+    }
+
+    private static void CheckCadence()
+    {
+        var budget = new FrameBudget(30);
+        var queue = new FrameQueue(budget.TargetMs);
+        int presented = 0;
+        for (int tick = 0; tick < 120; tick++)
+        {
+            queue.Enqueue(SceneChanges.Transform);
+            if (queue.TryTake(Math.Ceiling(tick * 1000d / 120), 1, out _)) presented++;
+        }
+        if (presented != 30 || queue.Dropped + presented + queue.Depth != 120)
+            throw new InvalidOperationException("Simulation and output frequencies are coupled.");
     }
 
     private static void CheckMenu()
@@ -101,12 +115,12 @@ internal static class BudgetChecks
         }
         var settings = menu.Settings;
         if (!settings.AdaptiveSsaa) throw new InvalidOperationException("Missing adaptive SSAA.");
-        settings.ToggleAutoScale();
+        settings.AutoScale = true;
         int cap = settings.Budget.AdaptivePercent;
         Repeat(settings, new(0, 0, 20, default, 20), 4);
         if (settings.Budget.AdaptivePercent >= cap || settings.ScalePercent != 100)
             throw new InvalidOperationException("Adaptive AA exceeded its ray budget.");
-        settings.ToggleMode();
+        settings.Mode = RenderMode.Bsdf;
         if (settings.AdaptiveSsaa || settings.Ssaa != 0) throw new InvalidOperationException("Adaptive AA leaked into BSDF.");
     }
 }

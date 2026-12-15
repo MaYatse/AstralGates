@@ -1,3 +1,3 @@
-namespace AstralGates;
+namespace HybridSdfEngine.Render;
 
 public enum RenderMode { Bsdf, Realtime }

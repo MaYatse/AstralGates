@@ -1,3 +1,5 @@
+using HybridSdfEngine.Terminal;
+
 namespace AstralGates;
 
 internal static class Program
@@ -18,7 +20,7 @@ internal static class Program
         {
             case []:
             case ["--console"]:
-                await new GameLoop().Start();
+                await TerminalHost.RunAsync(new AstralGatesGame());
                 return 0;
             case ["--lxui"]:
                 LXRenderer.Run(960, 540);

@@ -1,4 +1,6 @@
-﻿using HybridSdfEngine.Render;
+﻿using HybridSdfEngine.Graphics;
+using HybridSdfEngine.SDF;
+using HybridSdfEngine.Render;
 using LX;
 
 namespace AstralGates;
@@ -28,20 +30,11 @@ internal static class LXRenderer
 
     private static Image RenderPreview(int width, int height)
     {
-        var pipeline = new RenderPipeline();
-        var shader = new Shader(width, height, pipeline.RenderPixel);
-        using var frame = pipeline.PrepareFrame();
-        var pixels = shader.RenderWithGamma();
-        var rgba = new byte[checked(pixels.Length * 4)];
-        for (int i = 0; i < pixels.Length; ++i)
-        {
-            rgba[i * 4] = Channel(pixels[i].X);
-            rgba[i * 4 + 1] = Channel(pixels[i].Y);
-            rgba[i * 4 + 2] = Channel(pixels[i].Z);
-            rgba[i * 4 + 3] = byte.MaxValue;
-        }
-        return Image.LoadFromRGBA(width, height, rgba);
+        var renderer = new FrameRenderer(new DemoScene().CreatePipeline());
+        var output = new RgbaOutput(width, height);
+        var settings = new RenderSettings { Mode = RenderMode.Bsdf };
+        // This memory target completes inline on the LXUI thread.
+        renderer.RenderToAsync(settings, output, SceneChanges.All).GetAwaiter().GetResult();
+        return Image.LoadFromRGBA(width, height, output.Pixels);
     }
-
-    private static byte Channel(float value) => value > 0f ? (byte)MathF.Min(value * 255f, 255f) : (byte)0;
 }

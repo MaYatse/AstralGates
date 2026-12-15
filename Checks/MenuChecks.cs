@@ -56,11 +56,11 @@ internal static class MenuChecks
             throw new InvalidOperationException("Manual scale should override auto scale.");
 
         Press(menu, InputKey.Right, InputKey.Down, InputKey.Enter);
-        if (settings.Progressive || settings.Paused) throw new InvalidOperationException("Accumulation in Realtime.");
+        if (settings.Progressive || menu.Paused) throw new InvalidOperationException("Accumulation in Realtime.");
         Press(menu, InputKey.Right, InputKey.Enter, InputKey.Left, InputKey.Down, InputKey.Enter);
-        if (!settings.Progressive || !settings.Paused) throw new InvalidOperationException("Accumulation in BSDF.");
+        if (!settings.Progressive || !menu.Paused) throw new InvalidOperationException("Accumulation in BSDF.");
         Press(menu, InputKey.Up, InputKey.Enter);
-        if (settings.Paused || settings.Progressive) throw new InvalidOperationException("Playback did not resume.");
+        if (menu.Paused || settings.Progressive) throw new InvalidOperationException("Playback did not resume.");
     }
 
     private static void CheckShortcuts()
@@ -68,7 +68,7 @@ internal static class MenuChecks
         var menu = new DebugMenu();
         Press(menu, InputKey.F3, InputKey.F4, InputKey.F5, InputKey.F6, InputKey.F7, InputKey.F8);
         var settings = menu.Settings;
-        if (settings.ScalePercent != 100 || settings.AutoScale || settings.Mode != RenderMode.Realtime || settings.Paused)
+        if (settings.ScalePercent != 100 || settings.AutoScale || settings.Mode != RenderMode.Realtime || menu.Paused)
             throw new InvalidOperationException("Retired shortcuts still change settings.");
         Press(menu, InputKey.F2, InputKey.F10, InputKey.Enter);
         if (!menu.Hidden || menu.IsOpen || settings.Mode != RenderMode.Realtime)
@@ -85,7 +85,7 @@ internal static class MenuChecks
     private static void CheckConvergedScene()
     {
         var menu = new DebugMenu();
-        var renderer = new FrameRenderer(new RenderPipeline());
+        var renderer = new FrameRenderer(new DemoScene().CreatePipeline());
         Press(menu, InputKey.F2, InputKey.Enter, InputKey.Left, InputKey.Down, InputKey.Enter);
         for (int i = 0; i < 64 && !renderer.Shader.Converged; i++)
             renderer.Render(menu.Settings, 12, 8, SceneChanges.None);

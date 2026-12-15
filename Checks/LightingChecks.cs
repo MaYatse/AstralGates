@@ -1,6 +1,5 @@
 using System.Numerics;
 using HybridSdfEngine.Materials;
-using HybridSdfEngine.Render;
 using HybridSdfEngine.Render.Environment;
 using HybridSdfEngine.SDF;
 using HybridSdfEngine.SDF.Light;
@@ -79,7 +78,7 @@ internal static class LightingChecks
     private static void CheckDemo()
     {
         var demo = new DemoScene();
-        var demoPipeline = new RenderPipeline(demo);
+        var demoPipeline = demo.CreatePipeline();
         demo.Update(0);
         demo.BakeEnvironment(demoPipeline.RealtimeRenderer, 8, 8);
         var shader = new Shader(80, 45, demoPipeline.ShDr, demoPipeline.ShDrSample);

@@ -16,21 +16,29 @@ dotnet run --project AstralGates/AstralGates.csproj -c Release -- --gif artifact
 320×180, 25 FPS, 4 секунды. Для замены существующего файла добавьте в конце
 `--overwrite`.
 
-Используется текущий `RenderPipeline`, тени и SSAA4. Сцена обновляется с шагом
-`1 / FPS`; число кадров — `ceil(seconds * FPS)`. Скорость воспроизведения
+`FrameRenderer` использует BSDF, тени и SSAA ×4. Игра обновляет сцену с шагом
+`1 / FPS`. Число кадров равно `ceil(seconds * FPS)`. Скорость воспроизведения
 не зависит от времени расчёта. GIF зациклен. Ctrl+C отменяет экспорт;
 итоговый файл появляется только после успешного завершения кодировщика.
 
 ## Из кода
 
+Пример для экземпляра `DemoScene` из AstralGates. Для своей игры передайте в
+`FrameRenderer` конвейер с собственной сценой и камерой.
+
 ```csharp
 using HybridSdfEngine.Export;
+using HybridSdfEngine.Render;
+using HybridSdfEngine.SDF;
+
+var renderer = new FrameRenderer(demo.CreatePipeline());
+var settings = new RenderSettings { Mode = RenderMode.Bsdf, AntiAliasing = AntiAliasing.Ssaa4 };
 
 await using var gif = new GifWriter("animation.gif", width, height, framesPerSecond: 25);
 for (int frame = 0; frame < 100; frame++)
 {
-    pipeline.UpdateScene(1f / 25f);
-    await gif.WriteFrameAsync(shader.RenderWithGammaSsaa4());
+    demo.Update(1f / 25f);
+    await renderer.RenderToAsync(settings, gif, SceneChanges.Transform);
 }
 await gif.CompleteAsync();
 ```

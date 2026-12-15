@@ -1,12 +1,13 @@
 using HybridSdfEngine.Input;
+using HybridSdfEngine.Render;
 
 namespace AstralGates;
 
 /// <summary>Menu navigation never changes the render settings until an item is activated.</summary>
-internal sealed class DebugMenu
+internal sealed class DebugMenu(RenderSettings? settings = null)
 {
-    internal sealed record Item(string Label, Func<RenderSettings, string> Value,
-        Action<RenderSettings> Change, bool BsdfOnly = false)
+    internal sealed record Item(string Label, Func<DebugMenu, string> Value,
+        Action<DebugMenu> Change, bool BsdfOnly = false)
     {
         public bool Available(RenderSettings settings) => !BsdfOnly || settings.Mode == RenderMode.Bsdf;
     }
@@ -17,25 +18,28 @@ internal sealed class DebugMenu
     [
         new("RENDER",
         [
-            new("MODE", s => s.Mode == RenderMode.Bsdf ? "BSDF" : "RT", s => s.ToggleMode()),
-            new("SSAA", SsaaLabel, s => s.CycleSsaa()),
-            new("DENOISE", s => OnOff(s.SpatialDenoising), s => s.ToggleDenoising(), BsdfOnly: true)
+            new("MODE", m => m.Settings.Mode == RenderMode.Bsdf ? "BSDF" : "RT",
+                m => m.Settings.Mode = m.Settings.Mode == RenderMode.Bsdf ? RenderMode.Realtime : RenderMode.Bsdf),
+            new("SSAA", m => SsaaLabel(m.Settings), m => m.CycleSsaa()),
+            new("DENOISE", m => OnOff(m.Settings.SpatialDenoising), m => m.Settings.SpatialDenoising ^= true, BsdfOnly: true)
         ]),
         new("SCALE",
         [
-            new("SCALE", s => $"{s.ScalePercent}%", s => s.CycleScale()),
-            new("AUTO", s => OnOff(s.AutoScale), s => s.ToggleAutoScale())
+            new("SCALE", m => $"{m.Settings.ScalePercent}%",
+                m => m.Settings.ScalePercent = m.Settings.ScalePercent switch { 100 => 75, 75 => 50, _ => 100 }),
+            new("AUTO", m => OnOff(m.Settings.AutoScale), m => m.Settings.AutoScale ^= true)
         ]),
         new("PLAYBACK",
         [
             new("PAUSE", s => OnOff(s.Paused), s => s.TogglePause()),
-            new("ACCUM", s => OnOff(s.Progressive), s => s.ToggleProgressive(), BsdfOnly: true)
+            new("ACCUM", m => OnOff(m.Settings.Progressive), m => m.ToggleProgressive(), BsdfOnly: true)
         ])
     ];
 
     private int _page, _index;
 
-    public RenderSettings Settings { get; } = new();
+    public RenderSettings Settings { get; } = settings ?? new();
+    public bool Paused { get; private set; }
     public bool IsOpen { get; private set; }
     public bool ShowStats { get; private set; }
     public bool Hidden { get; private set; }
@@ -44,6 +48,30 @@ internal sealed class DebugMenu
     public string Title => TitleAt(_page);
     public ReadOnlySpan<Item> Items => Pages[_page].Items;
     public Item Selected => Items[_index];
+
+    private void CycleSsaa()
+    {
+        Settings.AntiAliasing = Settings.AntiAliasing switch
+        {
+            AntiAliasing.Off => AntiAliasing.Ssaa2,
+            AntiAliasing.Ssaa2 => AntiAliasing.Ssaa4,
+            AntiAliasing.Ssaa4 when Settings.Mode == RenderMode.Realtime => AntiAliasing.Adaptive,
+            _ => AntiAliasing.Off
+        };
+    }
+
+    private void TogglePause()
+    {
+        Paused = !Paused;
+        Settings.Budget.Reset();
+        if (!Paused) Settings.Progressive = false;
+    }
+
+    private void ToggleProgressive()
+    {
+        Settings.Progressive = !Settings.Progressive;
+        if (Settings.Progressive) Paused = true;
+    }
 
     private static string SsaaLabel(RenderSettings settings)
     {
@@ -90,7 +118,7 @@ internal sealed class DebugMenu
         int row = Step(input, InputKey.Up, InputKey.Down);
         _index = (_index + row + Items.Length) % Items.Length;
         if ((input.WasPressed(InputKey.Enter) || input.WasPressed(InputKey.NumPadEnter)) && Selected.Available(Settings))
-            Selected.Change(Settings);
+            Selected.Change(this);
     }
 
     private static int Step(InputFrame input, InputKey previous, InputKey next) =>

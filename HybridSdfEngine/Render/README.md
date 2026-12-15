@@ -1,6 +1,10 @@
 # Быстрый вывод в консоль
 
-Публичные методы сохранены:
+Для цикла игры [ConsoleOutput](../../HybridSdfEngine.Terminal/ConsoleOutput.cs)
+реализует [IFrameOutput](IFrameOutput.cs). Адаптер получает уже масштабированный кадр
+с панелью. Один кадр может находиться в записи, пока симуляция выполняет следующие шаги.
+`ConsoleDisplay` перенесён в проект `HybridSdfEngine.Terminal` с сохранением пространства
+имён `HybridSdfEngine.Render`. Его можно использовать отдельно от игрового цикла.
 
 ```csharp
 var display = new ConsoleDisplay(); // Создать один раз, вне цикла кадров.
