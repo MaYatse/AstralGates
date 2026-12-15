@@ -64,6 +64,7 @@ public class BsdfRenderer : RayRendererBase
         guide = default;
         for (int bounce = 0; bounce <= MaxBounces; bounce++)
         {
+            Tracer.Counters?.Ray(bounce == 0);
             var hit = Tracer.Trace(path.Origin, path.Direction, MaxDistance, MaxSteps);
             if (!hit.Hit)
             {

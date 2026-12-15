@@ -14,7 +14,7 @@ internal sealed class DebugOverlay
 
     private readonly record struct Status(int Width, int Height, int RenderWidth, int RenderHeight,
         bool Input, int Scale, int Samples, RenderMode Mode, bool Filter, bool Auto, int Pass,
-        bool Paused, bool Progressive, DebugMenu.Item? Selection, FrameTiming? Timing);
+        bool Paused, bool Progressive, bool Adaptive, DebugMenu.Item? Selection, FrameTiming? Timing);
 
     private Status? _last;
     private int[] _pixels = [];
@@ -38,7 +38,7 @@ internal sealed class DebugOverlay
         var status = new Status(width, height, shader.ResolutionX, shader.ResolutionY, input,
             settings.ScalePercent, settings.Ssaa, settings.Mode, settings.DenoisingEnabled,
             settings.AutoScale, shader.AccumulatedFrames, settings.Paused,
-            settings.Progressive, menu.IsOpen ? menu.Selected : null,
+            settings.Progressive, settings.AdaptiveSsaa, menu.IsOpen ? menu.Selected : null,
             menu.ShowStats && !menu.IsOpen ? timing : null);
         if (_last == status) return false;
         _last = status;
@@ -142,6 +142,7 @@ internal sealed class DebugOverlay
     private void Statistics(Status status, FrameTiming timing, bool compact)
     {
         Add(timing.Fps > 0 ? $"{timing.Fps} FPS" : "IDLE", Accent);
+        if (timing.Count > 0) BudgetStats(timing, compact);
         if (compact) AddTimings(timing, "CPU");
         Add($"{status.RenderWidth}X{status.RenderHeight}");
         if (!compact && (status.Width != status.RenderWidth || status.Height != status.RenderHeight))
@@ -149,6 +150,17 @@ internal sealed class DebugOverlay
         Add(status.Mode == RenderMode.Bsdf ? "BSDF" : "RT");
         Add("F9 BACK", Accent);
         if (!compact && timing.Fps > 0 && NextLine()) AddTimings(timing, "RENDER");
+    }
+
+    private void BudgetStats(FrameTiming timing, bool compact)
+    {
+        string p95 = string.Create(CultureInfo.InvariantCulture, $"P95 {timing.P95Ms:F1}");
+        Add(compact ? p95 : p95 + "MS", Highlight);
+        string late = compact ? $"L {timing.OverBudget}" : $"LATE {timing.OverBudget}/{timing.Count}";
+        Add(late, timing.OverBudget > 0 ? Highlight : Text);
+        Add(compact ? $"D {timing.Dropped}" : $"DROP {timing.Dropped}");
+        if (timing.QueueDepth > 0) Add($"Q{timing.QueueDepth}", Highlight);
+        if (!compact) NextLine();
     }
 
     private void AddTimings(FrameTiming timing, string label)

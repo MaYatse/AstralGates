@@ -15,6 +15,8 @@ public class Shader(
     private readonly DenoisedFrameRenderer _denoisedRenderer = new();
     private TemporalAccumulator? _history;
     private int _lastSamples;
+    private AdaptiveSampler? _adaptive;
+    public AdaptiveMetrics LastAdaptive { get; private set; }
 
     public int ResolutionX => resolutionX;
     public int ResolutionY => resolutionY;
@@ -50,6 +52,7 @@ public class Shader(
             _spare = _buffer;
             _buffer = next;
         }
+        _adaptive = null;
         resolutionX = x;
         resolutionY = y;
         _resolution = new(x, y);
@@ -64,6 +67,19 @@ public class Shader(
     public Vector3[] RenderWithGammaSsaa4() => Render(4, true, false);
     public Vector3[] RenderWithGammaSsaa2() => Render(2, true, false);
 
+    /// <summary>Standalone spatial AA for real-time frames. Each refined pixel costs four extra rays.</summary>
+    public Vector3[] RenderWithGammaAdaptive(int maxRefinedPixels)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxRefinedPixels);
+        if (SpatialDenoisingEnabled || sampleShader is null)
+            throw new InvalidOperationException("Adaptive AA requires surface samples and no spatial denoising.");
+        ResetHistory();
+        if (maxRefinedPixels == 0) return RenderWithGamma();
+        _adaptive ??= new AdaptiveSampler();
+        LastAdaptive = _adaptive.Render(_buffer, resolutionX, resolutionY, maxRefinedPixels, sampleShader, attachedShader);
+        return _buffer;
+    }
+
     /// <summary>One linear accumulation pass followed by display gamma. Vary the path seed
     /// between passes and reset history whenever the scene, camera or integrator changes.</summary>
     public Vector3[] RenderProgressive(int samples = 1) => Render(samples, true, true);
@@ -71,6 +87,8 @@ public class Shader(
     private Vector3[] Render(int samples, bool gamma, bool progressive)
     {
         if (samples is not (1 or 2 or 4)) throw new ArgumentOutOfRangeException(nameof(samples));
+        _adaptive = null;
+        LastAdaptive = default;
         if (!progressive || samples != _lastSamples)
             ResetHistory();
         _lastSamples = samples;

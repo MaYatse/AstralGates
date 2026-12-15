@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using HybridSdfEngine.Render;
 
@@ -13,18 +14,21 @@ internal sealed class ConsoleRenderer : IDisposable
     public ConsoleRenderer() => _display = new ConsoleDisplay();
     internal ConsoleRenderer(Stream output) => _display = new ConsoleDisplay(output);
 
-    public void Present(int width, int height, Shader shader, Vector3[]? pixels,
+    public OutputTiming Present(int width, int height, Shader shader, Vector3[]? pixels,
         bool input, DebugMenu menu, FrameTiming timing)
     {
+        long start = Stopwatch.GetTimestamp();
         bool changed = _overlay.Update(width, height, shader, input, menu, timing);
-        if (pixels is null && !changed) return;
+        if (pixels is null && !changed) return default;
         _scene = pixels ?? _scene;
-        if (_scene is null) return;
+        if (_scene is null) return default;
 
         _display.ColoredGraphic(shader.ResolutionX, shader.ResolutionY, _scene, width, height);
         if (_overlay.Height > 0)
             _display.OverlayRgb(0, height - _overlay.Height, width, _overlay.Height, _overlay.Pixels);
         _display.Render();
+        double total = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        return new(total - _display.LastWriteMs, _display.LastWriteMs, _display.LastBytesWritten);
     }
 
     public void Dispose() => _display.Dispose();

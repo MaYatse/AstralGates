@@ -12,6 +12,9 @@ public sealed partial class SceneTracer
 
     public Scene Scene { get; }
 
+    /// <summary>Optional, caller-owned tracing counters. Attach and detach between frames.</summary>
+    public TraceCounters? Counters { get; set; }
+
     public SceneTracer(Scene scene)
     {
         ArgumentNullException.ThrowIfNull(scene);
@@ -167,6 +170,7 @@ public sealed partial class SceneTracer
 
     private (float Distance, ISdfObject? Object) FindNearestSdfSurface(Vector3 point)
     {
+        Counters?.Step();
         if (InFrame && _marchTree is { } tree) return NearestInTree(tree, point);
         float nearestDistance = float.PositiveInfinity;
         ISdfObject? nearestObject = null;

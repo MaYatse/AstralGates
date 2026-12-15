@@ -79,6 +79,7 @@ internal sealed class DirectLightingEvaluator(RayRendererBase renderer)
         };
         if (ray.Finite) ray.Target = point + light.DirectionToLight * light.Distance;
         if (!AimAtLight(ref ray)) return Vector3.One;
+        _renderer.Tracer.Counters?.Shadow();
         if (!transparent)
             return _renderer.Tracer.OccludedNormalized(ray.Origin, ray.Direction, ray.Remaining, _renderer.ShadowMaxSteps) ? Vector3.Zero : Vector3.One;
         return TraceTransmission(ref ray);

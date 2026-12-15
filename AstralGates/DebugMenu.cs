@@ -18,7 +18,7 @@ internal sealed class DebugMenu
         new("RENDER",
         [
             new("MODE", s => s.Mode == RenderMode.Bsdf ? "BSDF" : "RT", s => s.ToggleMode()),
-            new("SSAA", s => s.Ssaa == 0 ? "OFF" : $"{s.Ssaa}X", s => s.CycleSsaa()),
+            new("SSAA", SsaaLabel, s => s.CycleSsaa()),
             new("DENOISE", s => OnOff(s.SpatialDenoising), s => s.ToggleDenoising(), BsdfOnly: true)
         ]),
         new("SCALE",
@@ -44,6 +44,12 @@ internal sealed class DebugMenu
     public string Title => TitleAt(_page);
     public ReadOnlySpan<Item> Items => Pages[_page].Items;
     public Item Selected => Items[_index];
+
+    private static string SsaaLabel(RenderSettings settings)
+    {
+        if (settings.AdaptiveSsaa) return "ADAPT";
+        return settings.Ssaa == 0 ? "OFF" : $"{settings.Ssaa}X";
+    }
 
     private static string OnOff(bool value) => value ? "ON" : "OFF";
 

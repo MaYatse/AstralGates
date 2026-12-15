@@ -59,9 +59,15 @@ public sealed class ConsoleDisplay : IDisposable
         _output = output;
     }
 
+    /// <summary>Bytes and time spent in Write and Flush for the last Render call.</summary>
+    public int LastBytesWritten { get; private set; }
+    public double LastWriteMs { get; private set; }
+
     public void Render()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        LastBytesWritten = 0;
+        LastWriteMs = 0;
         if (!_hasPendingFrame) return;
         BuildFrame();
         try
@@ -70,8 +76,11 @@ public sealed class ConsoleDisplay : IDisposable
             {
                 // Mark before writing: even a failed write may have hidden the cursor.
                 if (_terminal) _cursorHidden = true;
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
                 _output.Write(_buffer.AsSpan(0, _length));
                 _output.Flush();
+                LastWriteMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                LastBytesWritten = _length;
             }
         }
         catch

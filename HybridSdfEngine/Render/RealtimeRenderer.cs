@@ -156,6 +156,7 @@ public sealed class RealtimeRenderer : RayRendererBase
     {
         direct = Vector3.Zero;
         guide = default;
+        Tracer.Counters?.Ray(ray.Depth == 0);
         MarchResult hit = Tracer.Trace(ray.Origin, ray.Direction, MaxDistance, MaxSteps);
         if (!hit.Hit)
         {

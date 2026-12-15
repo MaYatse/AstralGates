@@ -32,9 +32,9 @@ internal sealed class RenderChecks
         if (Render()?.Length != 67 * 37 || Render() != null) throw new InvalidOperationException("Duplicate frame.");
         if (Render(SceneChanges.Transform) == null) throw new InvalidOperationException("Dropped update.");
         _settings.ToggleAutoScale();
-        for (int i = 0; i < 16 * 12; ++i) _settings.Observe(30);
+        for (int i = 0; i < 16 * 12; ++i) _settings.Observe(new(0, 0, 30, default, 30));
         if (_settings.ScalePercent != 50 || Render()?.Length != 34 * 19) throw new InvalidOperationException("Scale down.");
-        for (int i = 0; i < 16 * 12; ++i) _settings.Observe(5);
+        for (int i = 0; i < 16 * 12; ++i) _settings.Observe(new(0, 0, 5, default, 5));
         if (_settings.ScalePercent != 100 || Render()?.Length != 67 * 37) throw new InvalidOperationException("Scale up.");
         _settings.CycleScale();
         if (_settings.AutoScale || _settings.ScalePercent != 75) throw new InvalidOperationException("Manual scale.");

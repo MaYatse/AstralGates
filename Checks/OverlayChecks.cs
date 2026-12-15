@@ -63,7 +63,7 @@ internal static class OverlayChecks
         {
             for (int i = 0; i < 2; i++)
             {
-                overlay.Update(w, h, shader, true, menu, new FrameTiming(60, 0.1, 12.34, 1.5));
+                overlay.Update(w, h, shader, true, menu, new FrameTiming(60, 0.1, 12.34, 1.5, 16.78, 12, 120, 4, 1));
                 if (overlay.Height > h || overlay.Pixels.Length != w * overlay.Height || (w >= 80 && overlay.Height == 0))
                     throw new InvalidOperationException("Overlay did not fit the output grid.");
                 Press(menu, InputKey.F9);
@@ -112,6 +112,8 @@ internal static class OverlayChecks
         display.OverlayRgb(1, 1, 2, 2, [0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF]);
         display.Render();
         long bytes = output.Length;
+        if (display.LastBytesWritten != bytes || display.LastWriteMs < 0)
+            throw new InvalidOperationException("Incorrect output measurement.");
 
         // A precomposed frame must be identical, including both halves of each terminal cell.
         var expected = new Vector3[16];
@@ -122,6 +124,8 @@ internal static class OverlayChecks
         display.ColoredGraphic(4, 4, expected);
         display.Render();
         if (bytes == 0 || output.Length != bytes) throw new InvalidOperationException("Overlay position or color mismatch.");
+        if (display.LastBytesWritten != 0 || display.LastWriteMs != 0)
+            throw new InvalidOperationException("Counted a skipped write.");
     }
 
     private static void CheckPausedFrame()

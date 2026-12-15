@@ -1,28 +1,42 @@
 namespace AstralGates;
 
-internal readonly record struct FrameTiming(int Fps, double PrepareMs, double RenderMs, double PresentMs);
+internal readonly record struct FrameTiming(int Fps, double PrepareMs, double RenderMs, double PresentMs,
+    double P95Ms = 0, int OverBudget = 0, int Count = 0, int Dropped = 0, int QueueDepth = 0);
 
 internal sealed class FrameStatistics
 {
-    private int _frames;
+    internal const int Window = 120;
+    private readonly double[] _times = new double[Window], _sorted = new double[Window];
+    private int _next, _count, _late, _frames, _lastDropped;
     private double _start, _prepare, _render, _present;
     public FrameTiming Timing { get; private set; }
 
-    public void Record(FrameRenderer renderer, double presentMs)
+    public void Record(FrameCost cost)
     {
         _frames++;
-        _prepare += renderer.PreparationMs;
-        _render += renderer.RenderMs;
-        _present += presentMs;
+        _prepare += cost.PrepareMs;
+        _render += cost.RenderMs;
+        _present += cost.Output.TotalMs;
+        if (_times[_next] > FrameBudget.TargetMs) _late--;
+        if (cost.TotalMs > FrameBudget.TargetMs) _late++;
+        _times[_next] = cost.TotalMs;
+        _next = (_next + 1) % Window;
+        _count = Math.Min(Window, _count + 1);
     }
 
-    public void Refresh(double now)
+    public void Refresh(double now, FrameQueue queue)
     {
         double seconds = now - _start;
         if (seconds < 0.5) return;
         _start = now;
-        Timing = _frames == 0 ? default : new(Math.Max(1, (int)Math.Round(_frames / seconds)),
-            _prepare / _frames, _render / _frames, _present / _frames);
+        _times.AsSpan(0, _count).CopyTo(_sorted);
+        Array.Sort(_sorted, 0, _count);
+        double p95 = _count == 0 ? 0 : _sorted[(int)Math.Ceiling(_count * 0.95) - 1];
+        int divisor = Math.Max(1, _frames);
+        int fps = _frames == 0 ? 0 : Math.Max(1, (int)Math.Round(_frames / seconds));
+        Timing = new(fps, _prepare / divisor, _render / divisor,
+            _present / divisor, p95, _late, _count, queue.Dropped - _lastDropped, queue.Depth);
+        _lastDropped = queue.Dropped;
         _frames = 0;
         _prepare = _render = _present = 0;
     }
