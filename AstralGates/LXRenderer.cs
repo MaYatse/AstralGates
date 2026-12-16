@@ -7,14 +7,21 @@ namespace AstralGates;
 
 internal static class LXRenderer
 {
-    public static void Run(int width, int height)
+    public static void Run(int width, int height) =>
+        Show("AstralGates", width, height, () => RenderPreview(width, height));
+
+    public static void ShowTextures() =>
+        Show("AstralGates · Textures", TextureGallery.Width, TextureGallery.Height,
+            () => Image.LoadFromRGBA(TextureGallery.Width, TextureGallery.Height, TextureGallery.Render()));
+
+    private static void Show(string title, int width, int height, Func<Image> render)
     {
         Image? preview = null;
         void OpenPreview()
         {
-            Window.Title = "AstralGates";
+            Window.Title = title;
             Window.Size = new SizeF(width, height);
-            preview = RenderPreview(width, height);
+            preview = render();
             var view = new PictureBox(preview) { ImageAlignment = Alignment.Zoom };
             view.AddToRoot(Alignment.Fill);
         }

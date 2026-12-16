@@ -12,6 +12,15 @@ public readonly record struct TextureContext(
     Vector3 Tangent,
     Vector3 Bitangent)
 {
+    /// <summary>UV textures use the XY plane. Local textures move with the object.</summary>
+    public Vector3 Position(TextureSpace space) => space switch
+    {
+        TextureSpace.UV => new(UV, 0f),
+        TextureSpace.Local => LocalPosition,
+        TextureSpace.World => WorldPosition,
+        _ => throw new ArgumentOutOfRangeException(nameof(space))
+    };
+
     /// <summary>Fallback mapping for custom SDFs without an object-local coordinate system.</summary>
     public static TextureContext ForWorld(Vector3 point, Vector3 normal)
     {

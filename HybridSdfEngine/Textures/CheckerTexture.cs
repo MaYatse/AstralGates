@@ -26,12 +26,7 @@ public sealed class CheckerTexture<T> : ITexture<T>
 
     public T Sample(in TextureContext context)
     {
-        Vector3 point = Space switch
-        {
-            TextureSpace.UV => new(context.UV, 0f),
-            TextureSpace.Local => context.LocalPosition,
-            _ => context.WorldPosition
-        };
+        Vector3 point = context.Position(Space);
         // Double intermediates keep large finite coordinates/frequencies from overflowing.
         double parity = Math.Floor((double)point.X * Frequency.X) % 2
             + Math.Floor((double)point.Y * Frequency.Y) % 2

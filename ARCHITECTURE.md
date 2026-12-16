@@ -18,6 +18,7 @@ StbImageSharp. Внешний FFmpeg запускается только при 
 ```powershell
 dotnet run -c Release --project AstralGates
 dotnet run -c Release --project AstralGates -- --lxui
+dotnet run -c Release --project AstralGates -- --textures
 dotnet run -c Release --project AstralGates -- --lxui 1280 720
 dotnet run -c Release --project AstralGates -- --lxui-live 320 180
 dotnet run -c Release --project AstralGates -- --console --tiles --buffered --palette=shadows
@@ -48,6 +49,8 @@ dotnet run -c Release --project Checks -- --lxui
 Режим `--lxui` открывает окно с одним кадром сцены без глобального перехвата ввода.
 По умолчанию размер кадра 960×540. Можно передать ширину и высоту в пикселях.
 При изменении размера окна картинка масштабируется с сохранением пропорций.
+Режим `--textures` открывает в LXUI галерею из 12 [процедурных текстур](HybridSdfEngine/Textures/README.md).
+Он работает без игрового цикла и глобального перехвата ввода.
 
 `Checks` работает без глобального ввода и FFmpeg. Он сравнивает обычный и
 ускоренный поиск пересечений и теней, проверяет выбор света, карты отражений,
