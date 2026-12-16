@@ -59,6 +59,9 @@ public sealed class ConsoleDisplay : IDisposable
         _output = output;
     }
 
+    public bool DirtyTiles { get; set; }
+    public bool Quantize { get; set; }
+    public byte ColorThreshold { get; set; }
     /// <summary>Bytes and time spent in Write and Flush for the last Render call.</summary>
     public int LastBytesWritten { get; private set; }
     public double LastWriteMs { get; private set; }
@@ -194,6 +197,7 @@ public sealed class ConsoleDisplay : IDisposable
         bool compare = _hasDisplayedFrame && _width == _displayedWidth &&
             _height == _displayedHeight && _colored == _displayedColored;
         int count = _width * _height;
+        if (_colored && (Quantize || ColorThreshold > 0)) ApplyColorPolicy(count, compare);
         if (compare && _pending.AsSpan(0, count).SequenceEqual(_displayed.AsSpan(0, count))) return;
         // Reset inherited terminal attributes, including reverse video.
         Append("\u001b[0m"u8);
@@ -211,13 +215,47 @@ public sealed class ConsoleDisplay : IDisposable
         if (_colored) Append("\u001b[0m"u8);
     }
 
+    private void ApplyColorPolicy(int count, bool compare)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            int value = _pending[i];
+            if (Quantize)
+            {
+                value &= 0xF8F8F8;
+                value |= (value >> 5) & 0x070707;
+            }
+            if (compare && ColorThreshold > 0 && BelowThreshold(value, _displayed[i]))
+                value = _displayed[i];
+            _pending[i] = value;
+        }
+    }
+
+    private bool BelowThreshold(int a, int b) =>
+        Math.Abs((a >> 16) - (b >> 16)) <= ColorThreshold &&
+        Math.Abs(((a >> 8) & 255) - ((b >> 8) & 255)) <= ColorThreshold &&
+        Math.Abs((a & 255) - (b & 255)) <= ColorThreshold;
+
+    private bool SameTile(int i, int length, bool bottom) =>
+        _pending.AsSpan(i, length).SequenceEqual(_displayed.AsSpan(i, length)) &&
+        (!bottom || _pending.AsSpan(i + _width, length).SequenceEqual(_displayed.AsSpan(i + _width, length)));
+
     private void AppendColoredRow(int row, bool compare, ref int foreground, ref int background)
     {
         bool positioned = false;
         bool hasBottom = row + 1 < _height;
-        for (int x = 0; x < _width; x++)
+        int x = 0;
+        while (x < _width)
         {
             int index = row * _width + x;
+            const int tile = 16;
+            if (compare && DirtyTiles && x % tile == 0 && SameTile(index, Math.Min(tile, _width - x), hasBottom))
+            {
+                positioned = false;
+                x += tile;
+                continue;
+            }
+            x++;
             int top = _pending[index];
             int bottom = hasBottom ? _pending[index + _width] : 0;
             if (compare && _displayed[index] == top && (!hasBottom || _displayed[index + _width] == bottom))
@@ -227,21 +265,26 @@ public sealed class ConsoleDisplay : IDisposable
             }
             if (!positioned)
             {
-                Cursor(row / 2 + 1, x + 1);
+                Cursor(row / 2 + 1, x);
                 positioned = true;
             }
-            if (foreground != top)
-            {
-                Color(top, foreground: true);
-                foreground = top;
-            }
-            if (background != bottom)
-            {
-                Color(bottom, foreground: false);
-                background = bottom;
-            }
-            Append("▀"u8);
+            AppendCell(top, bottom, ref foreground, ref background);
         }
+    }
+
+    private void AppendCell(int top, int bottom, ref int foreground, ref int background)
+    {
+        if (foreground != top)
+        {
+            Color(top, foreground: true);
+            foreground = top;
+        }
+        if (background != bottom)
+        {
+            Color(bottom, foreground: false);
+            background = bottom;
+        }
+        Append("▀"u8);
     }
 
     private void AppendMaskRow(int row, bool compare)

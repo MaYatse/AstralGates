@@ -13,6 +13,12 @@ public interface IFrameOutput
     ValueTask<OutputTiming> PresentAsync(FrameImage frame, CancellationToken cancellationToken);
 }
 
+public interface IOutputQueue
+{
+    int Dropped { get; }
+    int Depth { get; }
+}
+
 /// <summary>Read-only dimensions and history state available to the overlay before composition.</summary>
 public readonly record struct FrameInfo(int Width, int Height, int RenderWidth, int RenderHeight, int AccumulatedFrames);
 

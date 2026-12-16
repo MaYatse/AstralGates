@@ -26,7 +26,7 @@ public sealed class FrameStatistics(double targetMs = FrameBudget.DefaultTargetM
         _count = Math.Min(Window, _count + 1);
     }
 
-    public void Refresh(double now, FrameQueue queue)
+    public void Refresh(double now, FrameQueue queue, IOutputQueue? output = null)
     {
         double seconds = now - _start;
         if (seconds < 0.5) return;
@@ -36,9 +36,10 @@ public sealed class FrameStatistics(double targetMs = FrameBudget.DefaultTargetM
         double p95 = _count == 0 ? 0 : _sorted[(int)Math.Ceiling(_count * 0.95) - 1];
         int divisor = Math.Max(1, _frames);
         int fps = _frames == 0 ? 0 : Math.Max(1, (int)Math.Round(_frames / seconds));
+        int dropped = queue.Dropped + (output?.Dropped ?? 0);
         Timing = new(fps, _prepare / divisor, _render / divisor,
-            _present / divisor, p95, _late, _count, queue.Dropped - _lastDropped, queue.Depth);
-        _lastDropped = queue.Dropped;
+            _present / divisor, p95, _late, _count, dropped - _lastDropped, queue.Depth + (output?.Depth ?? 0));
+        _lastDropped = dropped;
         _frames = 0;
         _prepare = _render = _present = 0;
     }

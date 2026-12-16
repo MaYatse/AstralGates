@@ -1,5 +1,6 @@
 using HybridSdfEngine.Materials;
 using HybridSdfEngine.Render;
+using HybridSdfEngine.Render.Environment;
 using HybridSdfEngine.SDF;
 using HybridSdfEngine.SDF.Light;
 using HybridSdfEngine.SDF.Objects;
@@ -19,6 +20,7 @@ public sealed class DemoScene
     public float Time { get; set; }
     public float Angle { get; set; }
     public Scene Scene { get; }
+    public bool IlluminateFloor { get; init; }
 
     public RenderPipeline CreatePipeline() => new(Scene, new Camera { Position = new(0, 1, -10) });
 
@@ -51,7 +53,11 @@ public sealed class DemoScene
         // Moving receivers share the static floor capture. The floor keeps its own map.
         renderer.BakeProbes([position], [_sphere, _box], resolution, sampleCount);
         foreach (var floor in Scene.Objects.OfType<SdfPlane>())
-            renderer.BakeEnvironmentFor(floor, position, resolution, sampleCount);
+        {
+            // The default floor probe sees a black sky. Use the same nonzero irradiance in both AO comparisons.
+            if (IlluminateFloor) renderer.SetEnvironmentFor(floor, new ConstantEnvironmentLight(new Vector3(0.35f)));
+            else renderer.BakeEnvironmentFor(floor, position, resolution, sampleCount);
+        }
     }
 
     private static SdfBox CreateBox()

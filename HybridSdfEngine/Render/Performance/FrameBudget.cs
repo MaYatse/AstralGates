@@ -3,7 +3,7 @@ using HybridSdfEngine.Diagnostics;
 namespace HybridSdfEngine.Render;
 
 /// <summary>Adjust one control at a time. Never trade image quality for a blocked output stream.</summary>
-public sealed class FrameBudget
+public sealed partial class FrameBudget
 {
     public const double DefaultTargetMs = 1000d / 60;
     public double TargetMs { get; }
@@ -23,6 +23,7 @@ public sealed class FrameBudget
 
     public void Reset()
     {
+        ResetPasses();
         SendInterval = 1;
         AdaptivePercent = MaxAdaptivePercent;
         ClearStreaks();
@@ -40,6 +41,7 @@ public sealed class FrameBudget
         double recoveryMs = SendInterval > 1 ? TargetMs - ReserveMs : TargetMs * 0.75;
         _fast = cost.TotalMs < recoveryMs ? _fast + 1 : 0;
 
+        if (!outputBound && CheckTrial(cost.RenderMs)) return 0;
         if (_outputSlow >= DownFrames)
         {
             SendInterval = Math.Clamp((int)Math.Ceiling((cost.TotalMs + ReserveMs) / TargetMs), 2, 6);
@@ -48,15 +50,20 @@ public sealed class FrameBudget
         if (_cpuSlow >= DownFrames)
         {
             ClearStreaks();
-            if (!adaptive || AdaptivePercent == 0) return -5;
-            AdaptivePercent -= AdaptiveStep;
+            if (ReducePass(adaptive, cost.RenderMs)) return 0;
+            return -5;
         }
+        return Recover(scale);
+    }
+
+    private int Recover(int scale)
+    {
         if (_fast < UpFrames) return 0;
 
         ClearStreaks();
         if (SendInterval > 1) SendInterval--;
         else if (scale < 100) return 5;
-        else if (adaptive) AdaptivePercent = Math.Min(MaxAdaptivePercent, AdaptivePercent + AdaptiveStep);
+        else RestorePass();
         return 0;
     }
 }

@@ -12,10 +12,12 @@ internal sealed class AdaptiveSampler
     private readonly record struct Guide(ISdfObject? Object, Vector3 Normal, float Depth, float Luma);
     private Guide[] _guides = [];
     private byte[] _scores = [];
+    internal long Bytes => _scores.LongLength + _guides.LongLength * System.Runtime.CompilerServices.Unsafe.SizeOf<Guide>();
 
-    public AdaptiveMetrics Render(Vector3[] pixels, int width, int height, int limit,
-        Func<Vector2, Vector2, RaySample> sample, Func<Vector2, Vector2, Vector3> color)
+    public AdaptiveMetrics Render(Vector3[] pixels, (int Width, int Height) size, int limit,
+        Func<Vector2, Vector2, RaySample> sample, Func<Vector2, Vector2, Vector3> color, bool gamma, FrameContext? targets)
     {
+        var (width, height) = size;
         if (_guides.Length < pixels.Length)
         {
             _guides = new Guide[pixels.Length];
@@ -27,6 +29,7 @@ internal sealed class AdaptiveSampler
             int i = y * width + x;
             RaySample center = sample(new Vector2(x, y), resolution);
             pixels[i] = center.Color;
+            targets?.Capture(i, center.Surface, center.DiffuseAmbient);
             var hit = center.Surface;
             float luma = Vector3.Dot(center.Color, new Vector3(0.2126f, 0.7152f, 0.0722f));
             _guides[i] = new(hit.Object, hit.Normal, hit.Depth, luma);
@@ -41,14 +44,15 @@ internal sealed class AdaptiveSampler
         {
             int i = y * width + x;
             Vector3 linear = pixels[i];
-            if (_scores[i] != 0)
+            if (_scores[i] != 0 && targets != null) linear = targets.Sample(sample, resolution, x, y, 4);
+            else if (_scores[i] != 0)
             {
                 linear = Vector3.Zero;
                 for (int j = 0; j < 4; j++)
                     linear += color(Shader.SamplePosition(x, y, 4, j), resolution);
                 linear *= 0.25f;
             }
-            pixels[i] = Shader.GammaCorrection(linear);
+            pixels[i] = gamma ? Shader.GammaCorrection(linear) : linear;
         });
         return new(candidates, Math.Min(limit, candidates), maskMs);
     }

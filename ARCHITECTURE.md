@@ -19,15 +19,29 @@ StbImageSharp. Внешний FFmpeg запускается только при 
 dotnet run -c Release --project AstralGates
 dotnet run -c Release --project AstralGates -- --lxui
 dotnet run -c Release --project AstralGates -- --lxui 1280 720
+dotnet run -c Release --project AstralGates -- --lxui-live 320 180
+dotnet run -c Release --project AstralGates -- --console --depth
+dotnet run -c Release --project AstralGates -- --console --ambient
+dotnet run -c Release --project AstralGates -- --console --ao-half
 dotnet run -c Release --project AstralGates -- --help
 dotnet run -c Release --project EngineChecks
 dotnet run -c Release --project Checks
 dotnet run -c Release --project Checks -- --bench
 dotnet run -c Release --project Checks -- --frames
 dotnet run -c Release --project Checks -- --terminal
+dotnet run -c Release --project Checks -- --lxui
 ```
 
 Без аргументов или с `--console` приложение запускает интерактивную сцену в терминале.
+Дополнительно можно указать один профиль консоли. `--depth` показывает глубину
+первого попадания. У стандартной карты окружения пола в стартовой сцене нет
+рассеянного света. Для сравнения в Realtime профили `--ambient`, `--ao` и `--ao-half`
+дают полу одинаковую подсветку 0,35. Первый показывает исходное освещение,
+два других добавляют экранное затенение в полном и половинном разрешении.
+[Параметры терминала](HybridSdfEngine/Render/README.md) можно комбинировать.
+
+`--lxui-live` запускает интерактивную сцену с разрешением рендера 320×180 по
+умолчанию. Как и в консоли, SharpHook получает ввод глобально, даже без фокуса окна.
 Режим `--lxui` открывает окно с одним кадром сцены без глобального перехвата ввода.
 По умолчанию размер кадра 960×540. Можно передать ширину и высоту в пикселях.
 При изменении размера окна картинка масштабируется с сохранением пропорций.
@@ -43,7 +57,7 @@ dotnet run -c Release --project Checks -- --terminal
 обновление границ. Отдельный тест рендерит сцену из 64 сфер в Realtime,
 проверяет точное совпадение RGB и выводит медиану 15 серий по шесть кадров.
 Затем `--bench` замеряет весь кадр демосцены с кодированием ANSI и записью в пустой поток.
-Для сравнения с терминалом служит `--terminal`, для сверки пикселей между версиями
+Для сравнения терминала и окна служат `--terminal` и `--lxui`, для сверки пикселей между версиями
 служит `--frames`. [Сценарии, метрики и результаты](Checks/README.md) описаны отдельно.
 В приложении F9 показывает P95, превышения бюджета, пропуски и время этапов кадра.
 F2 открывает [меню отладки](AstralGates/Input/README.md) с вкладками Render,
@@ -54,6 +68,8 @@ Scale и Playback. F10 скрывает и возвращает отладочн
 Добавьте ссылку на `HybridSdfEngine.csproj` и унаследуйте класс игры от
 [Game](HybridSdfEngine/Core/Game.cs). В конструктор передайте конвейер с собственной
 сценой и камерой. Реализуйте `Update(GameTime)` и верните флаги изменений сцены.
+Через аргумент `frames` можно передать свой `IFramePipeline` или выбрать
+[профиль проходов](HybridSdfEngine/Render/Pipeline/README.md) для `FrameRenderer`.
 В [примере](EngineChecks/ProbeGame.cs) игра сама завершает работу через `Exit()`.
 
 ```csharp
@@ -87,19 +103,20 @@ await game.RunAsync(output, cancellationToken: token);
 6. [IFrameOutput](HybridSdfEngine/Render/IFrameOutput.cs) получает готовое изображение.
    Память действительна до завершения `PresentAsync`. Пока терминал асинхронно
    передаёт кадр, игра может обрабатывать ввод и выполнять следующие шаги симуляции.
-   Движок ждёт освобождения буфера перед следующей трассировкой. Изменять геометрию
-   во время самой трассировки нельзя.
+   Движок ждёт освобождения буфера перед следующей трассировкой. В режиме `--buffered`
+   адаптер копирует пиксели и освобождает исходный буфер до окончания записи.
+   Изменять геометрию во время самой трассировки нельзя.
 
 При включённом Auto [FrameBudget](HybridSdfEngine/Render/Performance/FrameBudget.cs)
 учитывает стоимость кадра вместе с выводом. При перегрузке CPU он регулирует
-лимит адаптивного сглаживания и разрешение. При медленном выводе увеличивает
+качество самых затратных проходов и затем разрешение. При медленном выводе увеличивает
 интервал отправки. [FrameStatistics](HybridSdfEngine/Diagnostics/FrameStatistics.cs)
 считает P95 и превышения по последним 120 рассчитанным кадрам.
 
 ## Кадр без игрового цикла
 
-`FrameRenderer.RenderToAsync` обслуживает терминал, одиночный кадр LXUI и GIF.
-Для LXUI игра выбирает BSDF с одной выборкой и `RgbaOutput`. Для GIF задаёт шаг
+`FrameRenderer.RenderToAsync` обслуживает терминал, оба режима LXUI и GIF.
+Для одиночного кадра LXUI игра выбирает BSDF с одной выборкой и `RgbaOutput`. Для GIF задаёт шаг
 анимации и BSDF с SSAA ×4, передаёт кадры в `GifWriter` по очереди. Оба пути
 работают без панели и глобального ввода.
 

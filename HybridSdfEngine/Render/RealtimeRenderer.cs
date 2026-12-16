@@ -131,15 +131,15 @@ public sealed class RealtimeRenderer : RayRendererBase
         return environment;
     }
 
-    public override Vector3 RenderRay(Vector3 origin, Vector3 direction) => RenderCore(origin, direction, false, out _, out _);
+    public override Vector3 RenderRay(Vector3 origin, Vector3 direction) => RenderCore(origin, direction, false, out _);
 
     public override RaySample RenderRaySample(Vector3 origin, Vector3 direction)
     {
-        Vector3 color = RenderCore(origin, direction, true, out Vector3 direct, out SurfaceGuide guide);
-        return new(color, direct, guide);
+        Vector3 color = RenderCore(origin, direction, true, out RaySample sample);
+        return sample with { Color = color };
     }
 
-    private Vector3 RenderCore(Vector3 origin, Vector3 direction, bool captureGuide, out Vector3 direct, out SurfaceGuide guide)
+    private Vector3 RenderCore(Vector3 origin, Vector3 direction, bool captureGuide, out RaySample sample)
     {
         float length = direction.Length();
         if (!float.IsFinite(length) || length <= 0) throw new ArgumentException("Ray direction must be finite and nonzero.", nameof(direction));
@@ -148,14 +148,13 @@ public sealed class RealtimeRenderer : RayRendererBase
         int budget = MaxSecondaryRays;
         var ray = new Ray(origin, direction / length, 0, 0, null);
         bool transparentShadows = ShadowsEnabled && TransparentShadowsEnabled && HasTransmissiveSurfaces();
-        return Trace(ray, media, ref budget, transparentShadows, captureGuide, out direct, out guide);
+        return Trace(ray, media, ref budget, transparentShadows, captureGuide, out sample);
     }
 
     private Vector3 Trace(in Ray ray, ReadOnlySpan<float> media, ref int budget, bool transparentShadows,
-        bool captureGuide, out Vector3 direct, out SurfaceGuide guide)
+        bool captureGuide, out RaySample sample)
     {
-        direct = Vector3.Zero;
-        guide = default;
+        sample = default;
         Tracer.Counters?.Ray(ray.Depth == 0);
         MarchResult hit = Tracer.Trace(ray.Origin, ray.Direction, MaxDistance, MaxSteps);
         if (!hit.Hit)
@@ -166,32 +165,37 @@ public sealed class RealtimeRenderer : RayRendererBase
         MaterialSample surface = Surface(hit.ClosestObject!, hit.CollisionPoint, out Vector3 geometricNormal);
         var context = CreateContext(surface, geometricNormal, ray, media);
         Vector3 local = surface.Emission + DirectLighting(surface, context, hit.CollisionPoint, transparentShadows, MaxLightSamples, MaxLights);
+        Vector3 ambient = Vector3.Zero;
+        var boundary = new Boundary(hit.CollisionPoint, surface, context, GetEnvironmentFor(hit.ClosestObject!, hit.CollisionPoint));
+        Vector3 color = local + ((surface.Bsdf.Flags & BsdfLobes.Transmission) != 0
+            ? Glass(boundary, ray, media, ref budget, transparentShadows)
+            : Opaque(boundary, ray, media, ref budget, transparentShadows, out ambient));
         if (captureGuide)
         {
-            direct = local;
-            // Realtime produces no stochastic secondary transport for Spatial to denoise.
-            guide = new(hit.Dist, surface.ShadingNormal, surface.Albedo, hit.ClosestObject, false);
+            var guide = new SurfaceGuide(hit.Dist, surface.ShadingNormal, surface.Albedo, hit.ClosestObject, false);
+            sample = new RaySample(color, local, guide) { DiffuseAmbient = ambient };
         }
-        var boundary = new Boundary(hit.CollisionPoint, surface, context, GetEnvironmentFor(hit.ClosestObject!, hit.CollisionPoint));
-        return local + ((surface.Bsdf.Flags & BsdfLobes.Transmission) != 0
-            ? Glass(boundary, ray, media, ref budget, transparentShadows)
-            : Opaque(boundary, ray, media, ref budget, transparentShadows));
+        return color;
     }
 
-    private Vector3 Opaque(in Boundary boundary, in Ray ray, ReadOnlySpan<float> media, ref int budget, bool transparentShadows)
+    private Vector3 Opaque(in Boundary boundary, in Ray ray, ReadOnlySpan<float> media, ref int budget, bool transparentShadows, out Vector3 diffuse)
     {
+        diffuse = Vector3.Zero;
         if (!boundary.Context.FrontFace) return Vector3.Zero;
         MaterialSample surface = boundary.Surface;
         Vector3 normal = BsdfMath.FaceNormal(surface, boundary.Context);
         BsdfLobes flags = surface.Bsdf.Flags;
         if ((flags & (BsdfLobes.Glossy | BsdfLobes.Specular)) == 0)
-            return surface.Albedo * boundary.Environment.SampleDiffuse(normal);
+        {
+            diffuse = surface.Albedo * boundary.Environment.SampleDiffuse(normal);
+            return diffuse;
+        }
 
         float nv = MathF.Max(0, Vector3.Dot(normal, boundary.Context.OutgoingDirection));
         float ratio = (surface.IndexOfRefraction - boundary.Context.IncidentIor) / (surface.IndexOfRefraction + boundary.Context.IncidentIor);
         Vector3 f0 = Vector3.Lerp(new(ratio * ratio), surface.Albedo, surface.Metallic);
         Vector3 fresnel = BsdfMath.Schlick(f0, nv);
-        Vector3 diffuse = surface.Metallic < 1
+        diffuse = surface.Metallic < 1
             ? surface.Albedo * (1 - surface.Metallic) * (Vector3.One - fresnel) * boundary.Environment.SampleDiffuse(normal)
             : Vector3.Zero;
         Vector3 reflected = ReflectionDirection(ray.Direction, normal, boundary.Context.GeometricNormal);
@@ -262,7 +266,7 @@ public sealed class RealtimeRenderer : RayRendererBase
     private Vector3 TraceChild(in Ray ray, ReadOnlySpan<float> media, ref int budget, bool transparentShadows)
     {
         budget--;
-        return Trace(ray, media, ref budget, transparentShadows, false, out _, out _);
+        return Trace(ray, media, ref budget, transparentShadows, false, out _);
     }
 
     private Ray NextRay(in Boundary boundary, in Ray parent, Vector3 direction, int medium, bool environmentOnMiss) =>

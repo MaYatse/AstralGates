@@ -16,7 +16,7 @@ internal sealed class DebugOverlay
 
     private readonly record struct Status(int Width, int Height, int RenderWidth, int RenderHeight,
         bool Input, int Scale, int Samples, RenderMode Mode, bool Filter, bool Auto, int Pass,
-        bool Paused, bool Progressive, bool Adaptive, DebugMenu.Item? Selection, FrameTiming? Timing);
+        bool Paused, bool Progressive, AntiAliasing Aa, DebugMenu.Item? Selection, FrameTiming? Timing);
 
     private Status? _last;
     private int[] _pixels = [];
@@ -45,7 +45,7 @@ internal sealed class DebugOverlay
         var status = new Status(info.Width, info.Height, info.RenderWidth, info.RenderHeight, input,
             settings.ScalePercent, settings.Ssaa, settings.Mode, settings.DenoisingEnabled,
             settings.AutoScale, info.AccumulatedFrames, menu.Paused,
-            settings.Progressive, settings.AdaptiveSsaa, menu.IsOpen ? menu.Selected : null,
+            settings.Progressive, settings.AntiAliasing, menu.IsOpen ? menu.Selected : null,
             menu.ShowStats && !menu.IsOpen ? timing : null);
         if (_last == status) return false;
         _last = status;

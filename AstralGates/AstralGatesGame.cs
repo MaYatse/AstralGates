@@ -14,9 +14,13 @@ internal sealed class AstralGatesGame : Game
     private readonly DebugOverlay _overlay = new();
     private readonly DebugMenu _menu;
 
-    public AstralGatesGame() : this(new DemoScene { Angle = 10f }) { }
+    public AstralGatesGame(RenderProfile? profile = null, bool illuminateFloor = false)
+        : this(new DemoScene { Angle = 10f, IlluminateFloor = illuminateFloor }, profile) { }
 
-    private AstralGatesGame(DemoScene demo) : base(demo.CreatePipeline())
+    private AstralGatesGame(DemoScene demo, RenderProfile? profile) : this(demo, demo.CreatePipeline(), profile) { }
+
+    private AstralGatesGame(DemoScene demo, RenderPipeline pipeline, RenderProfile? profile)
+        : base(pipeline, frames: new FrameRenderer(pipeline, profile))
     {
         _demo = demo;
         _controller = new FlyCameraController(Pipeline.Camera);

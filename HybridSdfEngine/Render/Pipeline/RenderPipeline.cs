@@ -11,7 +11,9 @@ public class RenderPipeline
     public BsdfRenderer Renderer { get; }
     public RealtimeRenderer RealtimeRenderer { get; }
     public RenderMode Mode { get; set; } = RenderMode.Bsdf;
-    public IRayRenderer ActiveRenderer => Mode == RenderMode.Realtime ? RealtimeRenderer : Renderer;
+    private Func<SceneTracer, IRayRenderer>? _factory;
+    private IRayRenderer? _custom;
+    public IRayRenderer ActiveRenderer => _custom ?? (Mode == RenderMode.Realtime ? RealtimeRenderer : Renderer);
     public Camera Camera { get; }
 
     public RenderPipeline(Scene scene, Camera camera)
@@ -25,12 +27,25 @@ public class RenderPipeline
     public IDisposable PrepareFrame(SceneChanges changes = SceneChanges.All)
         => Renderer.Tracer.PrepareFrame(changes);
 
+    internal void SetFactory(Func<SceneTracer, IRayRenderer>? factory)
+    {
+        if (Renderer.Tracer.InFrame) throw new InvalidOperationException("Cannot replace the renderer during a frame.");
+        if (ReferenceEquals(_factory, factory)) return;
+        _custom = CreateRenderer(factory, Renderer.Tracer);
+        _factory = factory;
+    }
+
+    private static IRayRenderer? CreateRenderer(Func<SceneTracer, IRayRenderer>? factory, SceneTracer tracer) =>
+        factory == null ? null : factory(tracer) ?? throw new InvalidOperationException("Renderer factory returned null.");
+
     public void ReplaceScene(Scene scene)
     {
+        if (Renderer.Tracer.InFrame) throw new InvalidOperationException("Cannot replace a scene during a frame.");
         var tracer = new SceneTracer(scene)
         {
             UseAcceleration = Renderer.Tracer.UseAcceleration
         };
+        _custom = CreateRenderer(_factory, tracer);
         Renderer.BindTracer(tracer);
         RealtimeRenderer.BindTracer(tracer);
     }

@@ -68,7 +68,18 @@ public class Shader(
     public Vector3[] RenderWithGammaSsaa2() => Render(2, true, false);
 
     /// <summary>Standalone spatial AA for real-time frames. Each refined pixel costs four extra rays.</summary>
-    public Vector3[] RenderWithGammaAdaptive(int maxRefinedPixels)
+    public Vector3[] RenderWithGammaAdaptive(int maxRefinedPixels) => Adaptive(maxRefinedPixels, true, null);
+
+    internal Vector3[] Buffer => _buffer;
+    internal long ScratchBytes => (_adaptive?.Bytes ?? 0) + (_history?.Bytes ?? 0) + _denoisedRenderer.Bytes;
+
+    internal void RenderLinear(int samples, bool progressive, int limit, FrameContext? targets)
+    {
+        if (limit > 0) Adaptive(limit, false, targets);
+        else Render(samples, false, progressive, targets);
+    }
+
+    private Vector3[] Adaptive(int maxRefinedPixels, bool gamma, FrameContext? targets)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxRefinedPixels);
         if (SpatialDenoisingEnabled || sampleShader is null)
@@ -76,7 +87,7 @@ public class Shader(
         ResetHistory();
         if (maxRefinedPixels == 0) return RenderWithGamma();
         _adaptive ??= new AdaptiveSampler();
-        LastAdaptive = _adaptive.Render(_buffer, resolutionX, resolutionY, maxRefinedPixels, sampleShader, attachedShader);
+        LastAdaptive = _adaptive.Render(_buffer, (resolutionX, resolutionY), maxRefinedPixels, sampleShader, attachedShader, gamma, targets);
         return _buffer;
     }
 
@@ -84,7 +95,7 @@ public class Shader(
     /// between passes and reset history whenever the scene, camera or integrator changes.</summary>
     public Vector3[] RenderProgressive(int samples = 1) => Render(samples, true, true);
 
-    private Vector3[] Render(int samples, bool gamma, bool progressive)
+    private Vector3[] Render(int samples, bool gamma, bool progressive, FrameContext? targets = null)
     {
         if (samples is not (1 or 2 or 4)) throw new ArgumentOutOfRangeException(nameof(samples));
         _adaptive = null;
@@ -99,23 +110,24 @@ public class Shader(
         history?.Begin(_buffer.Length);
         if (SpatialDenoisingEnabled)
         {
-            _denoisedRenderer.Render(_buffer, resolutionX, resolutionY, sampleShader!, samples, gamma, history);
+            _denoisedRenderer.Render(_buffer, (resolutionX, resolutionY), sampleShader!, samples, gamma, history, targets);
         }
         else
         {
-            RenderPixels(samples, gamma, history);
+            RenderPixels(samples, gamma, history, targets);
         }
         history?.Finish(_buffer.Length);
         return _buffer;
     }
 
-    private void RenderPixels(int samples, bool gamma, TemporalAccumulator? history)
+    private void RenderPixels(int samples, bool gamma, TemporalAccumulator? history, FrameContext? targets)
     {
         Tiles.For(resolutionX, resolutionY, (x, y) =>
         {
             int index = y * resolutionX + x;
             if (history?.IsDone(index) == true) return;
-            Vector3 value = SamplePixel(x, y, samples);
+            Vector3 value = targets == null ? SamplePixel(x, y, samples)
+                : targets.Sample(sampleShader!, _resolution, x, y, samples);
             if (history != null) value = history.Add(index, value);
             _buffer[index] = gamma ? GammaCorrection(value) : value;
         });

@@ -12,16 +12,18 @@ public readonly record struct GameTime(float DeltaTime, double TotalSeconds, lon
 public abstract class Game : IFrameOverlay
 {
     private bool _started;
-    protected Game(RenderPipeline pipeline, int updateRate = 60, int targetFps = 60)
+    protected Game(RenderPipeline pipeline, int updateRate = 60, int targetFps = 60, IFramePipeline? frames = null)
     {
         ArgumentNullException.ThrowIfNull(pipeline);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(updateRate);
         Pipeline = pipeline;
+        Frames = frames ?? new FrameRenderer(pipeline);
         Settings = new RenderSettings(targetFps);
         UpdateRate = updateRate;
     }
 
     public RenderPipeline Pipeline { get; }
+    public IFramePipeline Frames { get; }
     public RenderSettings Settings { get; }
     public int UpdateRate { get; }
     public FrameTiming Timing { get; internal set; }

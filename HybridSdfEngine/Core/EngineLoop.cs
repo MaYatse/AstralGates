@@ -9,7 +9,7 @@ namespace HybridSdfEngine.Core;
 /// <summary>One writer to the world. Simulation can advance while a device consumes finished pixels.</summary>
 internal sealed class EngineLoop(Game game, IFrameOutput output, IInputSource? input)
 {
-    private readonly FrameRenderer _renderer = new(game.Pipeline);
+    private readonly IFramePipeline _renderer = game.Frames;
     private readonly FrameQueue _queue = new(game.Settings.Budget.TargetMs);
     private readonly FrameStatistics _stats = new(game.Settings.Budget.TargetMs);
     private readonly double _step = 1d / game.UpdateRate;
@@ -32,7 +32,7 @@ internal sealed class EngineLoop(Game game, IFrameOutput output, IInputSource? i
             Advance();
             if (game.Exiting) break;
             double now = _clock.Elapsed.TotalSeconds;
-            _stats.Refresh(now, _queue);
+            _stats.Refresh(now, _queue, output as IOutputQueue);
             game.Timing = _stats.Timing;
             int interval = game.Paused ? 0 : game.Settings.Budget.SendInterval;
             if (!_queue.TryTake(now * 1000, interval, out var changes))

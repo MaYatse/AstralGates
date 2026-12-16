@@ -2,7 +2,7 @@ using HybridSdfEngine.Diagnostics;
 
 namespace HybridSdfEngine.Render;
 
-public enum AntiAliasing { Off, Ssaa2, Ssaa4, Adaptive }
+public enum AntiAliasing { Off, Ssaa2, Ssaa4, Adaptive, Smaa }
 
 /// <summary>Render policy shared by interactive games, previews and offline exports.</summary>
 public sealed class RenderSettings(int targetFps = 60)
@@ -16,7 +16,7 @@ public sealed class RenderSettings(int targetFps = 60)
             if (field == value) return;
             field = value;
             Progressive = false;
-            if (AdaptiveSsaa) AntiAliasing = AntiAliasing.Off;
+            if (AdaptiveSsaa || AntiAliasing == AntiAliasing.Smaa) AntiAliasing = AntiAliasing.Off;
             Budget.Reset();
         }
     } = RenderMode.Realtime;
@@ -25,8 +25,8 @@ public sealed class RenderSettings(int targetFps = 60)
         get;
         set
         {
-            if (value == AntiAliasing.Adaptive && Mode != RenderMode.Realtime)
-                throw new InvalidOperationException("Adaptive SSAA requires Realtime.");
+            if (value is AntiAliasing.Adaptive or AntiAliasing.Smaa && Mode != RenderMode.Realtime)
+                throw new InvalidOperationException("Adaptive SSAA and SMAA require Realtime.");
             field = value;
             Budget.Reset();
         }

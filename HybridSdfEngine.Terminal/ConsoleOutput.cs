@@ -9,14 +9,22 @@ public sealed class ConsoleOutput : IFrameOutput, IDisposable
     private readonly ConsoleDisplay _display;
     private readonly (int Width, int Height)? _fixedSize;
 
-    public ConsoleOutput() => _display = new ConsoleDisplay();
+    public ConsoleOutput(TerminalOptions options = default) : this(new ConsoleDisplay(), options) { }
 
-    public ConsoleOutput(Stream stream, int width, int height)
+    private ConsoleOutput(ConsoleDisplay display, TerminalOptions options)
+    {
+        _display = display;
+        _display.DirtyTiles = options.DirtyTiles;
+        _display.Quantize = options.Quantize;
+        _display.ColorThreshold = options.ColorThreshold;
+    }
+
+    public ConsoleOutput(Stream stream, int width, int height, TerminalOptions options = default)
+        : this(new ConsoleDisplay(stream), options)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         _fixedSize = (width, height);
-        _display = new ConsoleDisplay(stream);
     }
 
     public (int Width, int Height) GetResolution() => _fixedSize ?? TerminalSize();

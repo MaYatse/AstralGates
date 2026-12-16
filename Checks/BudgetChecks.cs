@@ -115,6 +115,11 @@ internal static class BudgetChecks
         }
         var settings = menu.Settings;
         if (!settings.AdaptiveSsaa) throw new InvalidOperationException("Missing adaptive SSAA.");
+        input.SetKey(InputKey.Enter, true);
+        input.SetKey(InputKey.Enter, false);
+        menu.HandleInput(input.ReadFrame());
+        if (settings.AntiAliasing != AntiAliasing.Smaa) throw new InvalidOperationException("Missing SMAA.");
+        settings.AntiAliasing = AntiAliasing.Adaptive;
         settings.AutoScale = true;
         int cap = settings.Budget.AdaptivePercent;
         Repeat(settings, new(0, 0, 20, default, 20), 4);

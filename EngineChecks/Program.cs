@@ -29,3 +29,5 @@ game.Pipeline.ReplaceScene(replacement);
 if (await renderer.RenderToAsync(settings, second, SceneChanges.None) == null)
     throw new InvalidOperationException("A scene replacement did not invalidate the frame.");
 Console.WriteLine("Independent game: RGBA preview, scaling, device and scene replacement passed.");
+
+await PipelineChecks.RunAsync(timeout.Token);

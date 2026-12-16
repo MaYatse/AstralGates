@@ -56,6 +56,7 @@ internal sealed class DebugMenu(RenderSettings? settings = null)
             AntiAliasing.Off => AntiAliasing.Ssaa2,
             AntiAliasing.Ssaa2 => AntiAliasing.Ssaa4,
             AntiAliasing.Ssaa4 when Settings.Mode == RenderMode.Realtime => AntiAliasing.Adaptive,
+            AntiAliasing.Adaptive => AntiAliasing.Smaa,
             _ => AntiAliasing.Off
         };
     }
@@ -76,6 +77,7 @@ internal sealed class DebugMenu(RenderSettings? settings = null)
     private static string SsaaLabel(RenderSettings settings)
     {
         if (settings.AdaptiveSsaa) return "ADAPT";
+        if (settings.AntiAliasing == AntiAliasing.Smaa) return "SMAA";
         return settings.Ssaa == 0 ? "OFF" : $"{settings.Ssaa}X";
     }
 

@@ -7,6 +7,8 @@ internal sealed class DenoisedFrameRenderer
 {
     private Vector3[] _indirect = [], _direct = [];
     private SurfaceGuide[] _guides = [];
+    internal long Bytes => (_direct.LongLength + _indirect.LongLength) * 12 +
+        _guides.LongLength * System.Runtime.CompilerServices.Unsafe.SizeOf<SurfaceGuide>();
     private readonly SpatialDenoiser _denoiser = new();
 
     public void Reset()
@@ -15,9 +17,10 @@ internal sealed class DenoisedFrameRenderer
         Array.Clear(_guides);
     }
 
-    public void Render(Vector3[] buffer, int resolutionX, int resolutionY,
-        Func<Vector2, Vector2, RaySample> sampleShader, int samples, bool gamma, TemporalAccumulator? history)
+    public void Render(Vector3[] buffer, (int Width, int Height) size,
+        Func<Vector2, Vector2, RaySample> sampleShader, int samples, bool gamma, TemporalAccumulator? history, FrameContext? targets)
     {
+        var (resolutionX, resolutionY) = size;
         var resolution = new Vector2(resolutionX, resolutionY);
         if (_guides.Length < buffer.Length)
         {
@@ -36,6 +39,7 @@ internal sealed class DenoisedFrameRenderer
         Tiles.For(resolutionX, resolutionY, (x, y) =>
         {
             int index = y * resolutionX + x;
+            targets?.Capture(index, _guides[index], Vector3.Zero);
             Vector3 color = buffer[index] + _direct[index];
             buffer[index] = gamma ? Shader.GammaCorrection(color) : color;
         });

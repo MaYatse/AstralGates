@@ -9,6 +9,7 @@ internal sealed class TemporalAccumulator
     private const int MinimumPasses = 8, MaximumPasses = 64;
     private Vector3[] _mean = [];
     private float[] _sumSquares = [];
+    internal long Bytes => _mean.LongLength * 12 + _sumSquares.LongLength * sizeof(float);
     public int Pass { get; private set; }
     public bool Complete { get; private set; }
 
