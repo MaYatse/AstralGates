@@ -10,6 +10,7 @@ internal static class MenuChecks
         CheckRenderPage();
         CheckScaleAndPlayback();
         CheckShortcuts();
+        CheckColors();
         CheckConvergedScene();
         Console.WriteLine("Menu navigation, settings, input focus and history passed.");
     }
@@ -80,6 +81,28 @@ internal static class MenuChecks
         input.SetKey(InputKey.Escape, true);
         if (!menu.HandleInput(input.ReadFrame()) || menu.IsOpen || menu.HandleInput(input.ReadFrame()))
             throw new InvalidOperationException("Escape did not return control to the camera.");
+    }
+
+    private static void CheckColors()
+    {
+        var menu = new DebugMenu(terminal: new TerminalPalette());
+        Press(menu, InputKey.F2, InputKey.Left);
+        if (menu.Title != "OUTPUT" || menu.OutputPalette != default || !menu.ExactColors)
+            throw new InvalidOperationException("The terminal must start with exact colors.");
+        Press(menu, InputKey.Enter, InputKey.Down);
+        foreach (var mode in new[] { TerminalColorMode.Shadows, TerminalColorMode.Rgb555, TerminalColorMode.Rgb666,
+                     TerminalColorMode.Bayer4, TerminalColorMode.Bayer8 })
+        {
+            if (menu.OutputPalette != new TerminalPalette(mode)) throw new InvalidOperationException("Missing menu palette.");
+            Press(menu, InputKey.Enter);
+        }
+
+        var args = new[] { "--console", "--palette=shadows", "--threshold", "--tiles", "--buffered" };
+        if (!AstralGates.Program.ValidOptions(args) ||
+            AstralGates.Program.CreateGame(args).OutputPalette != new TerminalPalette(TerminalColorMode.Shadows, 3) ||
+            AstralGates.Program.ValidOptions([.. args, "--quantize"]) ||
+            AstralGates.Program.ValidOptions(["--console", "--palette=unknown"]))
+            throw new InvalidOperationException("Invalid console palette arguments.");
     }
 
     private static void CheckConvergedScene()

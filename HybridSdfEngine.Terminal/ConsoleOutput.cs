@@ -7,6 +7,8 @@ namespace HybridSdfEngine.Terminal;
 public sealed class ConsoleOutput : IFrameOutput, IDisposable
 {
     private readonly ConsoleDisplay _display;
+    private readonly Func<TerminalPalette>? _getPalette;
+    private readonly TerminalPalette _defaultPalette;
     private readonly (int Width, int Height)? _fixedSize;
 
     public ConsoleOutput(TerminalOptions options = default) : this(new ConsoleDisplay(), options) { }
@@ -15,8 +17,8 @@ public sealed class ConsoleOutput : IFrameOutput, IDisposable
     {
         _display = display;
         _display.DirtyTiles = options.DirtyTiles;
-        _display.Quantize = options.Quantize;
-        _display.ColorThreshold = options.ColorThreshold;
+        _getPalette = options.GetPalette;
+        _defaultPalette = new(options.Quantize ? TerminalColorMode.Rgb555 : TerminalColorMode.Exact, options.ColorThreshold);
     }
 
     public ConsoleOutput(Stream stream, int width, int height, TerminalOptions options = default)
@@ -35,12 +37,16 @@ public sealed class ConsoleOutput : IFrameOutput, IDisposable
     public ValueTask<OutputTiming> PresentAsync(FrameImage frame, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_fixedSize.HasValue) return ValueTask.FromResult(Write(frame));
-        return new ValueTask<OutputTiming>(Task.Run(() => Write(frame), cancellationToken));
+        var palette = CapturePalette();
+        if (_fixedSize.HasValue) return ValueTask.FromResult(Write(frame, palette));
+        return new ValueTask<OutputTiming>(Task.Run(() => Write(frame, palette), cancellationToken));
     }
 
-    private OutputTiming Write(FrameImage frame)
+    internal TerminalPalette CapturePalette() => _getPalette?.Invoke() ?? _defaultPalette;
+
+    internal OutputTiming Write(FrameImage frame, TerminalPalette palette)
     {
+        _display.Palette = palette;
         _display.ColoredGraphic(frame.Width, frame.Height, frame.Pixels.Span, frame.Width, frame.Height);
         _display.Render();
         return new OutputTiming(0, _display.LastWriteMs, _display.LastBytesWritten);

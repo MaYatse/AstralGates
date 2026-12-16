@@ -5,7 +5,11 @@ using HybridSdfEngine.Input;
 namespace HybridSdfEngine.Terminal;
 
 public readonly record struct TerminalOptions(bool DirtyTiles = false, bool Quantize = false,
-    byte ColorThreshold = 0, bool Buffered = false);
+    byte ColorThreshold = 0, bool Buffered = false)
+{
+    /// <summary>Optional runtime override for Quantize and ColorThreshold. Called on the submitting thread.</summary>
+    public Func<TerminalPalette>? GetPalette { get; init; }
+}
 
 public static class TerminalHost
 {

@@ -9,7 +9,9 @@ internal static class TerminalChecks
     {
         CompareTiles();
         CompareColorPolicies();
+        PaletteChecks.Run();
         await CheckBufferingAsync();
+        await CheckBufferedColorsAsync();
         Console.WriteLine("ANSI tiles, accumulated color deltas, slow writes and resize passed.");
     }
 
@@ -83,6 +85,53 @@ internal static class TerminalChecks
         }
         if (device.Frames != 2 || device.LastWidth != 31 || device.LastColor != Vector3.UnitY)
             throw new InvalidOperationException("Lost the pending resized frame.");
+    }
+
+    private static async Task CheckBufferedColorsAsync()
+    {
+        using var stream = new SlowStream();
+        var palette = new TerminalPalette(TerminalColorMode.Rgb555);
+        using var device = new ConsoleOutput(stream, 2, 1, new TerminalOptions { GetPalette = () => palette });
+        var output = new BufferedTerminal(device);
+        var frame = new FrameImage(2, 1, new[] { new Vector3(13f / 255), Vector3.One });
+        try
+        {
+            await output.PresentAsync(frame, CancellationToken.None);
+            await stream.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            palette = new TerminalPalette(TerminalColorMode.Bayer4);
+            await output.PresentAsync(frame, CancellationToken.None);
+            palette = default;
+            await output.PresentAsync(frame, CancellationToken.None);
+            palette = new TerminalPalette(TerminalColorMode.Rgb555);
+        }
+        finally
+        {
+            stream.Release.Set();
+            await output.DisposeAsync();
+        }
+
+        var screen = new AnsiScreen(2, 1);
+        if (output.Dropped != 1 || screen.Replay(stream) != 4 || screen.Pixels[0] != 0x0D0D0D)
+            throw new InvalidOperationException("The waiting image lost its exact palette.");
+    }
+
+    private sealed class SlowStream : MemoryStream
+    {
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal ManualResetEventSlim Release { get; } = new();
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Started.TrySetResult();
+            if (!Release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Blocked terminal write.");
+            base.Write(buffer);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Release.Dispose();
+            base.Dispose(disposing);
+        }
     }
 
     private sealed class DelayedOutput : IFrameOutput

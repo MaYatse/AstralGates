@@ -1,4 +1,5 @@
-﻿using System.Buffers.Text;
+﻿using HybridSdfEngine.Terminal;
+using System.Buffers.Text;
 using System.ComponentModel;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -20,6 +21,7 @@ public sealed class ConsoleDisplay : IDisposable
     private int _width, _height, _displayedWidth, _displayedHeight;
     private bool _hasPendingFrame, _hasDisplayedFrame, _colored, _displayedColored;
     private bool _cursorHidden, _disposed;
+    private TerminalPalette _displayedPalette;
 
     public ConsoleDisplay() : this(Console.OpenStandardOutput())
     {
@@ -60,8 +62,20 @@ public sealed class ConsoleDisplay : IDisposable
     }
 
     public bool DirtyTiles { get; set; }
-    public bool Quantize { get; set; }
-    public byte ColorThreshold { get; set; }
+    public TerminalPalette Palette { get; set; }
+
+    public bool Quantize
+    {
+        get => Palette.Mode == TerminalColorMode.Rgb555;
+        set => Palette = Palette with { Mode = value ? TerminalColorMode.Rgb555 : TerminalColorMode.Exact };
+    }
+
+    public byte ColorThreshold
+    {
+        get => Palette.Threshold;
+        set => Palette = Palette with { Threshold = value };
+    }
+
     /// <summary>Bytes and time spent in Write and Flush for the last Render call.</summary>
     public int LastBytesWritten { get; private set; }
     public double LastWriteMs { get; private set; }
@@ -97,6 +111,7 @@ public sealed class ConsoleDisplay : IDisposable
         _displayedWidth = _width;
         _displayedHeight = _height;
         _displayedColored = _colored;
+        _displayedPalette = Palette;
         _hasDisplayedFrame = true;
         _hasPendingFrame = false;
     }
@@ -146,7 +161,7 @@ public sealed class ConsoleDisplay : IDisposable
             int targetOffset = y * outputWidth;
             if (sourceRow == previousSourceRow)
             {
-                // Repeated rows reuse already quantized pixels, without a full-size RGB buffer.
+                // Repeated rows reuse packed RGB pixels, without a full-size RGB buffer.
                 Array.Copy(_pending, targetOffset - outputWidth, _pending, targetOffset, outputWidth);
                 continue;
             }
@@ -191,13 +206,17 @@ public sealed class ConsoleDisplay : IDisposable
         _hasPendingFrame = true;
     }
 
+    private bool CanCompare => _hasDisplayedFrame && _width == _displayedWidth &&
+        _height == _displayedHeight && _colored == _displayedColored &&
+        (!_colored || Palette == _displayedPalette);
+
     private void BuildFrame()
     {
         _length = 0;
-        bool compare = _hasDisplayedFrame && _width == _displayedWidth &&
-            _height == _displayedHeight && _colored == _displayedColored;
+        bool compare = CanCompare;
         int count = _width * _height;
-        if (_colored && (Quantize || ColorThreshold > 0)) ApplyColorPolicy(count, compare);
+        if (_colored && Palette != default)
+            Palette.Apply(_pending.AsSpan(0, count), _width, compare ? _displayed : []);
         if (compare && _pending.AsSpan(0, count).SequenceEqual(_displayed.AsSpan(0, count))) return;
         // Reset inherited terminal attributes, including reverse video.
         Append("\u001b[0m"u8);
@@ -214,27 +233,6 @@ public sealed class ConsoleDisplay : IDisposable
         }
         if (_colored) Append("\u001b[0m"u8);
     }
-
-    private void ApplyColorPolicy(int count, bool compare)
-    {
-        for (int i = 0; i < count; i++)
-        {
-            int value = _pending[i];
-            if (Quantize)
-            {
-                value &= 0xF8F8F8;
-                value |= (value >> 5) & 0x070707;
-            }
-            if (compare && ColorThreshold > 0 && BelowThreshold(value, _displayed[i]))
-                value = _displayed[i];
-            _pending[i] = value;
-        }
-    }
-
-    private bool BelowThreshold(int a, int b) =>
-        Math.Abs((a >> 16) - (b >> 16)) <= ColorThreshold &&
-        Math.Abs(((a >> 8) & 255) - ((b >> 8) & 255)) <= ColorThreshold &&
-        Math.Abs((a & 255) - (b & 255)) <= ColorThreshold;
 
     private bool SameTile(int i, int length, bool bottom) =>
         _pending.AsSpan(i, length).SequenceEqual(_displayed.AsSpan(i, length)) &&

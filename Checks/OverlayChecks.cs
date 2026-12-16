@@ -14,6 +14,7 @@ internal static class OverlayChecks
         CheckMenuRendering();
         CheckComposition();
         await CheckPausedFrameAsync();
+        await CheckPausedColorsAsync();
         Console.WriteLine("Overlay scaling, clipping and paused frame updates passed.");
     }
 
@@ -76,7 +77,7 @@ internal static class OverlayChecks
 
     private static void CheckMenuRendering()
     {
-        var menu = new DebugMenu();
+        var menu = new DebugMenu(terminal: new TerminalPalette());
         var overlay = new DebugOverlay();
         var shader = new Shader(80, 45, (_, _) => Vector3.Zero);
         foreach (var (w, h) in new[] { (1, 1), (64, 32), (80, 44), (160, 90), (239, 134), (640, 360) })
@@ -84,7 +85,7 @@ internal static class OverlayChecks
             overlay.Update(Info(w, h, shader), false, menu, default);
             if (w == 160 && overlay.Height != 7) throw new InvalidOperationException("Expanded status strip.");
             Press(menu, InputKey.F2);
-            for (int page = 0; page < DebugMenu.PageCount; page++)
+            for (int page = 0; page < menu.PageCount; page++)
             {
                 CheckPage(menu, overlay, shader, w, h);
                 Press(menu, InputKey.Right);
@@ -129,6 +130,39 @@ internal static class OverlayChecks
         if (bytes == 0 || output.Length != bytes) throw new InvalidOperationException("Overlay position or color mismatch.");
         if (display.LastBytesWritten != 0 || display.LastWriteMs != 0)
             throw new InvalidOperationException("Counted a skipped write.");
+    }
+
+    private static async Task CheckPausedColorsAsync()
+    {
+        const int width = 160, height = 90;
+        using var output = new MemoryStream();
+        var menu = new DebugMenu(terminal: new TerminalPalette(TerminalColorMode.Rgb555, 3));
+        using var display = new ConsoleOutput(output, width, height, new TerminalOptions { GetPalette = () => menu.OutputPalette });
+        var screen = new AnsiScreen(width, height);
+        var pipeline = new DemoScene().CreatePipeline();
+        using var counters = new HybridSdfEngine.SDF.Tracing.TraceCounters();
+        pipeline.Renderer.Tracer.Counters = counters;
+        var renderer = new FrameRenderer(pipeline);
+        var overlay = new CheckOverlay(menu);
+        ValueTask<FrameCost?> Present() => renderer.RenderToAsync(menu.Settings, display, SceneChanges.None, overlay);
+
+        foreach (var key in new[] { InputKey.F2, InputKey.Left, InputKey.Left, InputKey.Enter, InputKey.Right })
+            Press(menu, key);
+        if (!menu.Paused || menu.Title != "OUTPUT") throw new InvalidOperationException("Cannot reach paused output menu.");
+        await Present();
+        screen.Replay(output);
+        int[] first = (int[])screen.Pixels.Clone();
+        var counts = counters.Totals();
+        foreach (bool exact in new[] { true, false })
+        {
+            Press(menu, InputKey.Enter);
+            if (await Present() != null || counters.Totals() != counts || screen.Replay(output) != width * height / 2)
+                throw new InvalidOperationException("Palette change must repaint the whole cached scene without tracing.");
+            if ((menu.OutputPalette == default) != exact || first.SequenceEqual(screen.Pixels) == exact)
+                throw new InvalidOperationException("Exact comparison did not restore the selected palette and threshold.");
+        }
+        await Present();
+        if (output.Length != 0) throw new InvalidOperationException("Repeated paused palette repaint.");
     }
 
     private static async Task CheckPausedFrameAsync()

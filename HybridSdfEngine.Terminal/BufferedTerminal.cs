@@ -9,7 +9,7 @@ public sealed class BufferedTerminal(IFrameOutput terminal) : IFrameOutput, IOut
 {
     private readonly Lock _sync = new();
     private Vector3[] _front = [], _back = [];
-    private FrameImage? _waiting;
+    private (FrameImage Image, TerminalPalette Palette)? _waiting;
     private OutputTiming _completed;
     private Task _worker = Task.CompletedTask;
     private bool _running, _disposed;
@@ -22,6 +22,8 @@ public sealed class BufferedTerminal(IFrameOutput terminal) : IFrameOutput, IOut
     public ValueTask<OutputTiming> PresentAsync(FrameImage frame, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // Keep the color policy and pixels of a queued frame together, even when the menu changes.
+        var palette = (terminal as ConsoleOutput)?.CapturePalette() ?? default;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -30,7 +32,7 @@ public sealed class BufferedTerminal(IFrameOutput terminal) : IFrameOutput, IOut
             if (_waiting.HasValue) _dropped++;
             if (_back.Length < frame.Pixels.Length) _back = new Vector3[frame.Pixels.Length];
             frame.Pixels.Span.CopyTo(_back);
-            _waiting = frame with { Pixels = _back.AsMemory(0, frame.Pixels.Length) };
+            _waiting = (frame with { Pixels = _back.AsMemory(0, frame.Pixels.Length) }, palette);
             if (!_running)
             {
                 _running = true;
@@ -46,7 +48,7 @@ public sealed class BufferedTerminal(IFrameOutput terminal) : IFrameOutput, IOut
     {
         while (true)
         {
-            FrameImage frame;
+            (FrameImage Image, TerminalPalette Palette) frame;
             lock (_sync)
             {
                 if (!_waiting.HasValue)
@@ -58,7 +60,9 @@ public sealed class BufferedTerminal(IFrameOutput terminal) : IFrameOutput, IOut
                 frame = _waiting.Value;
                 _waiting = null;
             }
-            var timing = await terminal.PresentAsync(frame, CancellationToken.None).ConfigureAwait(false);
+            var timing = terminal is ConsoleOutput console
+                ? console.Write(frame.Image, frame.Palette)
+                : await terminal.PresentAsync(frame.Image, CancellationToken.None).ConfigureAwait(false);
             lock (_sync) _completed = timing;
         }
     }

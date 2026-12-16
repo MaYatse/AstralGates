@@ -4,6 +4,7 @@ using HybridSdfEngine.Graphics;
 using HybridSdfEngine.Input;
 using HybridSdfEngine.Render;
 using HybridSdfEngine.SDF;
+using HybridSdfEngine.Terminal;
 
 namespace AstralGates;
 
@@ -14,18 +15,21 @@ internal sealed class AstralGatesGame : Game
     private readonly DebugOverlay _overlay = new();
     private readonly DebugMenu _menu;
 
-    public AstralGatesGame(RenderProfile? profile = null, bool illuminateFloor = false)
-        : this(new DemoScene { Angle = 10f, IlluminateFloor = illuminateFloor }, profile) { }
+    public AstralGatesGame(RenderProfile? profile = null, bool illuminateFloor = false, TerminalPalette? terminal = null)
+        : this(new DemoScene { Angle = 10f, IlluminateFloor = illuminateFloor }, profile, terminal) { }
 
-    private AstralGatesGame(DemoScene demo, RenderProfile? profile) : this(demo, demo.CreatePipeline(), profile) { }
+    private AstralGatesGame(DemoScene demo, RenderProfile? profile, TerminalPalette? terminal)
+        : this(demo, demo.CreatePipeline(), profile, terminal) { }
 
-    private AstralGatesGame(DemoScene demo, RenderPipeline pipeline, RenderProfile? profile)
+    private AstralGatesGame(DemoScene demo, RenderPipeline pipeline, RenderProfile? profile, TerminalPalette? terminal)
         : base(pipeline, frames: new FrameRenderer(pipeline, profile))
     {
         _demo = demo;
         _controller = new FlyCameraController(Pipeline.Camera);
-        _menu = new DebugMenu(Settings);
+        _menu = new DebugMenu(Settings, terminal);
     }
+
+    internal TerminalPalette OutputPalette => _menu.OutputPalette;
 
     protected override bool Paused => _menu.Paused;
 

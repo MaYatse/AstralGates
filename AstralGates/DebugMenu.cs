@@ -1,10 +1,11 @@
 using HybridSdfEngine.Input;
 using HybridSdfEngine.Render;
+using HybridSdfEngine.Terminal;
 
 namespace AstralGates;
 
 /// <summary>Menu navigation never changes the render settings until an item is activated.</summary>
-internal sealed class DebugMenu(RenderSettings? settings = null)
+internal sealed class DebugMenu(RenderSettings? settings = null, TerminalPalette? terminal = null)
 {
     internal sealed record Item(string Label, Func<DebugMenu, string> Value,
         Action<DebugMenu> Change, bool BsdfOnly = false)
@@ -33,6 +34,11 @@ internal sealed class DebugMenu(RenderSettings? settings = null)
         [
             new("PAUSE", s => OnOff(s.Paused), s => s.TogglePause()),
             new("ACCUM", m => OnOff(m.Settings.Progressive), m => m.ToggleProgressive(), BsdfOnly: true)
+        ]),
+        new("OUTPUT",
+        [
+            new("EXACT", m => OnOff(m.ExactColors), m => m.ExactColors ^= true),
+            new("TEST", m => m.TestLabel(), m => m.CyclePalette())
         ])
     ];
 
@@ -43,11 +49,45 @@ internal sealed class DebugMenu(RenderSettings? settings = null)
     public bool IsOpen { get; private set; }
     public bool ShowStats { get; private set; }
     public bool Hidden { get; private set; }
-    public static int PageCount => Pages.Length;
+    public int PageCount { get; } = terminal.HasValue ? Pages.Length : Pages.Length - 1;
+    public bool ExactColors { get; private set; } = terminal.GetValueOrDefault() == default;
+    private TerminalPalette _testPalette = terminal.GetValueOrDefault() == default
+        ? new(TerminalColorMode.Shadows) : terminal.GetValueOrDefault();
+    public TerminalPalette OutputPalette => ExactColors ? default : _testPalette;
+
     public static string TitleAt(int index) => Pages[index].Title;
     public string Title => TitleAt(_page);
     public ReadOnlySpan<Item> Items => Pages[_page].Items;
     public Item Selected => Items[_index];
+
+    private void CyclePalette()
+    {
+        var next = _testPalette.Mode switch
+        {
+            TerminalColorMode.Shadows => TerminalColorMode.Rgb555,
+            TerminalColorMode.Rgb555 => TerminalColorMode.Rgb666,
+            TerminalColorMode.Rgb666 => TerminalColorMode.Bayer4,
+            TerminalColorMode.Bayer4 => TerminalColorMode.Bayer8,
+            TerminalColorMode.Bayer8 when _testPalette.Threshold > 0 => TerminalColorMode.Exact,
+            _ => TerminalColorMode.Shadows
+        };
+        _testPalette = _testPalette with { Mode = next };
+        ExactColors = false;
+    }
+
+    private string TestLabel()
+    {
+        string name = _testPalette.Mode switch
+        {
+            TerminalColorMode.Rgb555 => "555",
+            TerminalColorMode.Rgb666 => "666",
+            TerminalColorMode.Bayer4 => "BAYER4",
+            TerminalColorMode.Bayer8 => "BAYER8",
+            TerminalColorMode.Shadows => "DARK",
+            _ => "888"
+        };
+        return _testPalette.Threshold > 0 ? $"{name} T{_testPalette.Threshold}" : name;
+    }
 
     private void CycleSsaa()
     {
@@ -114,7 +154,7 @@ internal sealed class DebugMenu(RenderSettings? settings = null)
         int page = Step(input, InputKey.Left, InputKey.Right);
         if (page != 0)
         {
-            _page = (_page + page + Pages.Length) % Pages.Length;
+            _page = (_page + page + PageCount) % PageCount;
             _index = 0;
         }
         int row = Step(input, InputKey.Up, InputKey.Down);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using HybridSdfEngine.Render;
+using HybridSdfEngine.Terminal;
 using HybridSdfEngine.Graphics;
 using HybridSdfEngine.Diagnostics;
 
@@ -16,7 +17,7 @@ internal sealed class DebugOverlay
 
     private readonly record struct Status(int Width, int Height, int RenderWidth, int RenderHeight,
         bool Input, int Scale, int Samples, RenderMode Mode, bool Filter, bool Auto, int Pass,
-        bool Paused, bool Progressive, AntiAliasing Aa, DebugMenu.Item? Selection, FrameTiming? Timing);
+        bool Paused, bool Progressive, AntiAliasing Aa, TerminalPalette Palette, DebugMenu.Item? Selection, FrameTiming? Timing);
 
     private Status? _last;
     private int[] _pixels = [];
@@ -45,7 +46,7 @@ internal sealed class DebugOverlay
         var status = new Status(info.Width, info.Height, info.RenderWidth, info.RenderHeight, input,
             settings.ScalePercent, settings.Ssaa, settings.Mode, settings.DenoisingEnabled,
             settings.AutoScale, info.AccumulatedFrames, menu.Paused,
-            settings.Progressive, settings.AntiAliasing, menu.IsOpen ? menu.Selected : null,
+            settings.Progressive, settings.AntiAliasing, menu.OutputPalette, menu.IsOpen ? menu.Selected : null,
             menu.ShowStats && !menu.IsOpen ? timing : null);
         if (_last == status) return false;
         _last = status;
@@ -99,13 +100,13 @@ internal sealed class DebugOverlay
             return;
         }
 
-        for (int i = 0; i < DebugMenu.PageCount; i++)
+        for (int i = 0; i < menu.PageCount; i++)
         {
             string title = DebugMenu.TitleAt(i);
             if (title == menu.Title) Add($"← {title} →", Accent);
             else Add(title, Muted);
         }
-        Add("ESC BACK");
+        if (Fits("ESC BACK")) Add("ESC BACK");
         NextLine();
         foreach (var item in menu.Items) DrawItem(item, menu);
         NextLine();

@@ -1,5 +1,16 @@
 using AstralGates.Checks;
 
+if (args.Contains("--terminal"))
+{
+    await FrameBenchmarks.TerminalAsync(args.Contains("--colors"));
+    return;
+}
+if (args.Contains("--colors"))
+{
+    await TerminalChecks.RunAsync();
+    await FrameBenchmarks.CompareColorsAsync();
+    return;
+}
 if (args.Contains("--lxui"))
 {
     if (OperatingSystem.IsWindows())
@@ -10,11 +21,6 @@ if (args.Contains("--lxui"))
         ui.Join();
     }
     else FrameBenchmarks.Lxui();
-    return;
-}
-if (args.Contains("--terminal"))
-{
-    await FrameBenchmarks.TerminalAsync();
     return;
 }
 if (args.Contains("--frames"))

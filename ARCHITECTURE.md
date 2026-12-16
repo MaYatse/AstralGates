@@ -20,6 +20,7 @@ dotnet run -c Release --project AstralGates
 dotnet run -c Release --project AstralGates -- --lxui
 dotnet run -c Release --project AstralGates -- --lxui 1280 720
 dotnet run -c Release --project AstralGates -- --lxui-live 320 180
+dotnet run -c Release --project AstralGates -- --console --tiles --buffered --palette=shadows
 dotnet run -c Release --project AstralGates -- --console --depth
 dotnet run -c Release --project AstralGates -- --console --ambient
 dotnet run -c Release --project AstralGates -- --console --ao-half
@@ -29,6 +30,7 @@ dotnet run -c Release --project Checks
 dotnet run -c Release --project Checks -- --bench
 dotnet run -c Release --project Checks -- --frames
 dotnet run -c Release --project Checks -- --terminal
+dotnet run -c Release --project Checks -- --colors
 dotnet run -c Release --project Checks -- --lxui
 ```
 
@@ -38,7 +40,8 @@ dotnet run -c Release --project Checks -- --lxui
 рассеянного света. Для сравнения в Realtime профили `--ambient`, `--ao` и `--ao-half`
 дают полу одинаковую подсветку 0,35. Первый показывает исходное освещение,
 два других добавляют экранное затенение в полном и половинном разрешении.
-[Параметры терминала](HybridSdfEngine/Render/README.md) можно комбинировать.
+[Палитру терминала](HybridSdfEngine/Render/README.md) можно сочетать с любым
+профилем консоли. По умолчанию сохраняется точный RGB.
 
 `--lxui-live` запускает интерактивную сцену с разрешением рендера 320×180 по
 умолчанию. Как и в консоли, SharpHook получает ввод глобально, даже без фокуса окна.
@@ -61,7 +64,8 @@ dotnet run -c Release --project Checks -- --lxui
 служит `--frames`. [Сценарии, метрики и результаты](Checks/README.md) описаны отдельно.
 В приложении F9 показывает P95, превышения бюджета, пропуски и время этапов кадра.
 F2 открывает [меню отладки](AstralGates/Input/README.md) с вкладками Render,
-Scale и Playback. F10 скрывает и возвращает отладочную панель.
+Scale и Playback. В терминале вкладка Output позволяет сравнить палитры на паузе.
+F10 скрывает и возвращает отладочную панель.
 
 ## Как запустить другую игру
 
