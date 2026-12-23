@@ -33,11 +33,9 @@ public abstract class ProceduralTexture : ITexture<Vector3>, ITexture<float>
         return float.IsFinite(p.LengthSquared()) ? Color(p) : Vector3.Zero;
     }
 
-    public float SampleFactor(in TextureContext context)
-    {
-        var p = (context.Position(Space) + Offset) * Scale;
-        return float.IsFinite(p.LengthSquared()) ? Factor(p) : 0;
-    }
+    public float SampleFactor(in TextureContext context) => FactorAt((context.Position(Space) + Offset) * Scale);
+
+    internal float FactorAt(Vector3 point) => float.IsFinite(point.LengthSquared()) ? Factor(point) : 0;
 
     float ITexture<float>.Sample(in TextureContext context) => SampleFactor(context);
 

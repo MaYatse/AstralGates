@@ -1,6 +1,8 @@
 using System.Numerics;
 using HybridSdfEngine.Materials;
+using HybridSdfEngine.Render;
 using HybridSdfEngine.Render.Environment;
+using HybridSdfEngine.Textures;
 using HybridSdfEngine.SDF;
 using HybridSdfEngine.SDF.Light;
 using HybridSdfEngine.SDF.Objects;
@@ -15,6 +17,8 @@ internal static class LightingChecks
         CheckLightRanking(plane);
         CheckProbes(plane);
         CheckTransmission(plane);
+        CheckReflectedEnvironment();
+        CheckGoldPreview();
         CheckDemo();
         Console.WriteLine("Lighting: ranking, movement, probes, scene replacement and demo frames passed.");
     }
@@ -73,6 +77,37 @@ internal static class LightingChecks
             if (Floor().X <= 0) throw new InvalidOperationException("Stale transmission after material change.");
         blocker.Material = null;
         if (Floor() != Vector3.Zero) throw new InvalidOperationException("Stale transmission outside the frame.");
+    }
+
+    private static void CheckReflectedEnvironment()
+    {
+        var mirror = new SdfPlane(Vector3.Zero, Vector3.UnitZ)
+        {
+            Material = new PbrMaterial(Vector3.One)
+            {
+                Metallic = new ConstantTexture<float>(1),
+                Roughness = new ConstantTexture<float>(0)
+            }
+        };
+        var pipeline = new RenderPipeline(new Scene([mirror]), new Camera());
+        var renderer = pipeline.Renderer;
+        renderer.SetEnvironmentFor(mirror, new ConstantEnvironmentLight(Vector3.UnitX));
+        if (renderer.RenderRay(Vector3.UnitZ, -Vector3.UnitZ) != Vector3.UnitX ||
+            renderer.RenderRay(Vector3.UnitZ, Vector3.UnitZ) != Vector3.Zero)
+            throw new InvalidOperationException("Object lighting leaked into the background or lost a reflection.");
+        pipeline.ReplaceScene(new Scene([mirror]));
+        if (renderer.RenderRay(Vector3.UnitZ, -Vector3.UnitZ) != Vector3.Zero)
+            throw new InvalidOperationException("Object lighting survived a scene replacement.");
+    }
+
+    private static void CheckGoldPreview()
+    {
+        var pipeline = new DemoScene().CreateGoldPreview();
+        var renderer = pipeline.RealtimeRenderer;
+        var center = renderer.RenderRaySample(pipeline.Camera.Position, pipeline.Camera.Forward);
+        if (center.Surface.Object is not SdfSphere { Material: MetalFoilMaterial } ||
+            !(center.Color.X > center.Color.Y && center.Color.Y > center.Color.Z && center.Color.Z > 0))
+            throw new InvalidOperationException("Missing gold leaf on the demo sphere.");
     }
 
     private static void CheckDemo()

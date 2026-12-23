@@ -1,5 +1,6 @@
 using HybridSdfEngine.Terminal;
 using HybridSdfEngine.Render;
+using HybridSdfEngine.Materials;
 
 namespace AstralGates;
 
@@ -16,14 +17,17 @@ internal static class Program
     };
 
     private const string Usage = $"""
-        Usage: AstralGates [--console [options] | --textures | --lxui [width height] | --lxui-live [width height] | {GifRenderCommand.Usage}]
+        Usage: AstralGates [--console [options] | --relay | --materials [name] | --textures | --gold | --lxui [width height] | --lxui-live [width height] | {GifRenderCommand.Usage}]
           --console               Interactive terminal (default, F1 camera, F2 menu, F9 stats, F10 overlay)
                                   Use arrows to navigate, Enter to change a setting, Esc to close
                                   Profiles: --depth, --ambient (lit floor), --ao or --ao-half (lit floor with AO)
                                   Output: --tiles, --threshold, --buffered
                                   Color: --palette=shadows|rgb555|rgb666|bayer4|bayer8 (default exact)
                                   --quantize is an alias for --palette=rgb555. F2 > Output compares colors.
+          --relay                 Animate a function-defined SDF in LXUI
+          --materials [name]      Compare standard materials or inspect one, e.g. --materials Marble
           --textures              Preview procedural textures in LXUI
+          --gold                  Inspect the demo sphere's procedural gold leaf in LXUI
           --lxui-live [width height]  Interactive Realtime window, same global controls as the terminal
           --lxui [width height]   Open a scene preview in LXUI (default 960x540)
           --gif                   Export an animated GIF
@@ -43,6 +47,24 @@ internal static class Program
                 {
                     GetPalette = () => game.OutputPalette
                 });
+                return 0;
+            case ["--relay"]:
+                LXLiveOutput.Run(480, 300, static (output, token) =>
+                    new RelayDemo().RunAsync(output, cancellationToken: token), "AstralGates · SDF Relay");
+                return 0;
+            case ["--materials"]:
+                LXRenderer.ShowMaterials();
+                return 0;
+            case ["--materials", var name]:
+                if (!TryMaterial(name, out var preset))
+                {
+                    await Console.Error.WriteLineAsync($"Choose one of {string.Join(", ", Enum.GetNames<MaterialPreset>())}.");
+                    return 2;
+                }
+                LXRenderer.ShowMaterial(preset);
+                return 0;
+            case ["--gold"]:
+                LXRenderer.ShowGold();
                 return 0;
             case ["--textures"]:
                 LXRenderer.ShowTextures();
@@ -68,6 +90,13 @@ internal static class Program
                 await Console.Error.WriteLineAsync(Usage);
                 return 2;
         }
+    }
+
+    internal static bool TryMaterial(string name, out MaterialPreset preset)
+    {
+        string key = name.Replace(" ", "").Replace("-", "");
+        return Enum.TryParse(key, ignoreCase: true, out preset) &&
+            string.Equals(key, Enum.GetName(preset), StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsProfile(string arg) => arg is "--depth" or "--ambient" or "--ao" or "--ao-half";

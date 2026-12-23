@@ -12,6 +12,17 @@ public interface ISdfObject
     float DistanceTo(Vector3 point);
     void Move(Vector3 axis);
     void Set(Vector3 position);
+    /// <summary>Local point held fixed by Rotate. Custom objects default to a fixed origin.</summary>
+    Vector3 Pivot
+    {
+        get => Vector3.Zero;
+        set
+        {
+            if (value != Vector3.Zero) throw new NotSupportedException("This SDF has a fixed pivot.");
+        }
+    }
+
+    /// <summary>Rotates by an angle in radians about a world-space axis through Pivot.</summary>
     void Rotate(Vector3 axis, float angle);
     Vector3 GetNormal(Vector3 point)
     {

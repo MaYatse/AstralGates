@@ -1,4 +1,3 @@
-using HybridSdfEngine.Graphics;
 using HybridSdfEngine.Textures;
 using System.Numerics;
 
@@ -7,11 +6,7 @@ namespace AstralGates;
 /// <summary>Deterministic material samples. The checker uses the existing UV implementation.</summary>
 internal static class TextureGallery
 {
-    private const int Columns = 4, Gap = 12, Margin = 22, Header = 68;
-    private const int TileWidth = 240, TileHeight = 156, Caption = 36;
-    internal const int Width = Margin * 2 + Columns * TileWidth + (Columns - 1) * Gap;
-    internal const int Height = Header + 3 * (TileHeight + Caption) + 2 * Gap + Margin;
-
+    private const int TileWidth = 240, TileHeight = 156;
     private const TextureSpace Uv = TextureSpace.UV;
     private static readonly (string Name, ITexture<Vector3> Texture)[] Samples =
     [
@@ -34,31 +29,14 @@ internal static class TextureGallery
         ("CHECKER", new CheckerTexture<Vector3>(new(0.77f, 0.82f, 0.9f), new(0.04f, 0.06f, 0.095f), 8, Uv))
     ];
 
-    internal static byte[] Render()
-    {
-        var pixels = new int[Width * Height];
-        Array.Fill(pixels, 0x10141C);
-        PixelFont.Draw(pixels, Width, 6, 6, 4, "PROCEDURAL TEXTURES", 0xF5F7FF);
-        const string subtitle = "HYBRID SDF ENGINE";
-        PixelFont.Draw(pixels, Width, (Width - Margin) / 2 - PixelFont.Measure(subtitle), 15, 2, subtitle, 0x7FE2D9);
-        Parallel.For(0, Samples.Length, i => DrawSample(pixels, i));
+    private static readonly GallerySheet Sheet = new(4, Samples.Length, TileWidth, TileHeight);
+    internal static int Width => Sheet.Width;
+    internal static int Height => Sheet.Height;
+    internal static byte[] Render() => Sheet.Render("PROCEDURAL TEXTURES", DrawSample);
 
-        var rgba = new byte[pixels.Length * 4];
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            rgba[i * 4] = (byte)(pixels[i] >> 16);
-            rgba[i * 4 + 1] = (byte)(pixels[i] >> 8);
-            rgba[i * 4 + 2] = (byte)pixels[i];
-            rgba[i * 4 + 3] = 255;
-        }
-        return rgba;
-    }
-
-    private static void DrawSample(int[] pixels, int index)
+    private static string DrawSample(int[] pixels, int index, int left, int top)
     {
         var (name, texture) = Samples[index];
-        int left = Margin + index % Columns * (TileWidth + Gap);
-        int top = Header + index / Columns * (TileHeight + Caption + Gap);
         var context = TextureContext.ForWorld(Vector3.Zero, Vector3.UnitZ);
         for (int y = 0; y < TileHeight; y++)
         {
@@ -69,14 +47,7 @@ internal static class TextureGallery
                 pixels[(top + y) * Width + left + x] = (Channel(color.X) << 16) | (Channel(color.Y) << 8) | Channel(color.Z);
             }
         }
-
-        int line = top + TileHeight;
-        for (int y = 0; y < Caption; y++)
-            pixels.AsSpan((line + y) * Width + left, TileWidth).Fill(0x1D2532);
-        // PixelFont takes positions in the unscaled glyph grid.
-        int captionY = (line + (Caption - PixelFont.Height * 2) / 2) / 2;
-        PixelFont.Draw(pixels, Width, left / 2 + 6, captionY, 2, $"{index + 1:00}", 0x7FE2D9);
-        PixelFont.Draw(pixels, Width, left / 2 + 22, captionY, 2, name, 0xF5F7FF);
+        return name;
     }
 
     private static int Channel(float linear) => (int)(MathF.Pow(Math.Clamp(linear, 0, 1), 1 / 2.2f) * 255);

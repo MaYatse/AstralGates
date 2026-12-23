@@ -12,6 +12,9 @@ public readonly record struct TextureContext(
     Vector3 Tangent,
     Vector3 Bitangent)
 {
+    /// <summary>Object-space counterpart of Tangent, for sampling local height fields along the surface.</summary>
+    public Vector3 LocalTangent { get; init; } = Tangent;
+
     /// <summary>UV textures use the XY plane. Local textures move with the object.</summary>
     public Vector3 Position(TextureSpace space) => space switch
     {

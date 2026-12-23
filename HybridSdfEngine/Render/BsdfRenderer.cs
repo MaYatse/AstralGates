@@ -68,7 +68,7 @@ public class BsdfRenderer : RayRendererBase
             var hit = Tracer.Trace(path.Origin, path.Direction, MaxDistance, MaxSteps);
             if (!hit.Hit)
             {
-                radiance += path.Throughput * (hit.StepLimitReached ? Vector3.Zero : BackgroundColor);
+                radiance += path.Throughput * (hit.StepLimitReached ? Vector3.Zero : MissRadiance(path));
                 break;
             }
             MaterialSample surface = Surface(hit.ClosestObject!, hit.CollisionPoint, out Vector3 normal);
@@ -84,8 +84,16 @@ public class BsdfRenderer : RayRendererBase
             }
             if (bounce == MaxBounces || !AllowsBounce(bsdf)) break;
             if (!Scatter(surface, context, hit.CollisionPoint, ref path, iors, ref random)) break;
+            path.PreviousSurface = hit.ClosestObject;
         }
         return radiance;
+    }
+
+    private Vector3 MissRadiance(in PathState path)
+    {
+        // The BSDF already sampled the rough lobe. Read unfiltered radiance only on a miss.
+        if (path.PreviousSurface is null) return BackgroundColor;
+        return ObjectEnvironment(path.PreviousSurface)?.SampleSpecular(path.Direction, 0) ?? BackgroundColor;
     }
 
     private bool AllowsBounce(IBsdf bsdf) =>
@@ -123,6 +131,7 @@ public class BsdfRenderer : RayRendererBase
         public Vector3 Direction = direction;
         public Vector3 Throughput = Vector3.One;
         public int Medium;
+        public ISdfObject? PreviousSurface;
     }
 
 }

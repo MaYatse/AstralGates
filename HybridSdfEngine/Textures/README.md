@@ -69,6 +69,16 @@ var wall = new DiffuseMaterial(new MixTexture(seams, marble, bricks));
 в ноль на границе. Это удобная маска для швов переменной толщины. Значения выше 1
 ограничиваются единицей. В режиме `Cell` вся ячейка получает один цвет и одно число.
 
+[WeaveTexture](WeaveTexture.cs) чередует продольные и поперечные нити на UV-сетке.
+В [стандартном материале ткани](../Materials/StandardMaterials.cs) одна и та же
+карта управляет цветом и рельефом. В галерее материалов ткань можно рассмотреть
+командой `dotnet run -c Release --project AstralGates -- --materials Fabric`.
+
+[BumpTexture](BumpTexture.cs) превращает скалярный выход `ProceduralTexture` в
+карту нормалей для `NormalMap`. Пространство координат и масштаб берутся из источника.
+Параметр `strength` меняет наклон нормали. При нуле поверхность остаётся гладкой.
+Каждый вызов вычисляет высоту в основной точке и в двух соседних.
+
 ## Координаты и стоимость на CPU
 
 - Точка выборки равна `(координаты + Offset) * Scale`. Чем больше положительный
@@ -76,7 +86,7 @@ var wall = new DiffuseMaterial(new MixTexture(seams, marble, bricks));
   `new WaveTexture(pattern: WavePattern.Rings, space: TextureSpace.UV) { Offset = new(-0.5f, -0.5f, 0) }`.
 - `TextureSpace.Local` привязывает рисунок к объекту. `World` позволяет совместить
   узор на разных объектах. `UV` использует координаты поверхности в плоскости XY.
-  По умолчанию Brick, Gradient и Gabor используют UV, остальные генераторы — Local.
+  По умолчанию Brick, Gradient, Gabor и Weave используют UV, остальные генераторы — Local.
   Voronoi строит двумерные ячейки для UV и объёмные для Local и World.
   Для [трипланарной проекции](TriplanarTexture.cs) назначьте источнику `space: TextureSpace.UV`.
 - Параметр `seed` фиксирует случайную часть рисунка. Один экземпляр текстуры можно
@@ -86,5 +96,9 @@ var wall = new DiffuseMaterial(new MixTexture(seams, marble, bricks));
   частоту, а `persistence` от 0 до 1 задаёт множитель амплитуды. Для предпросмотра
   начните с 2–3 октав. Мелкие узоры при точечной выборке могут мерцать вдали.
   Уменьшите масштаб или число октав, если детали становятся меньше пикселя.
+
+Пример совместного расчёта цвета, шероховатости и рельефа есть в
+[материале фольги](../Materials/MetalFoilMaterial.cs). Шар из демосцены с этим
+материалом можно рассмотреть через `dotnet run -c Release --project AstralGates -- --gold`.
 
 Другие источники и правила работы с картами описаны в [материалах](../Materials/README.md).

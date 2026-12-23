@@ -15,6 +15,7 @@ internal static class TextureChecks
         CheckCoordinates();
         CheckVoronoi();
         CheckMaterials();
+        CheckFoil();
         CheckValidation();
         Console.WriteLine("Procedural textures: sampling, coordinates, cells, compositing and both ray renderers passed.");
     }
@@ -161,8 +162,41 @@ internal static class TextureChecks
             throw new InvalidOperationException("Procedural emission changed during ray tracing.");
     }
 
+    private static void CheckFoil()
+    {
+        var material = new MetalFoilMaterial(new(1, 0.51f, 0.085f), seed: 37);
+        var sphere = new SdfSphere(Vector3.Zero, 1) { Material = material };
+        var first = material.Sample(sphere.GetTextureContext(-Vector3.UnitZ));
+        var samples = Enumerable.Range(0, 100).Select(i =>
+        {
+            var point = Vector3.Normalize(new Vector3(i / 100f, 0.3f, -1));
+            var sample = material.Sample(sphere.GetTextureContext(point));
+            Equal(1, sample.Metallic);
+            Equal(1, sample.ShadingNormal.Length());
+            if (!InRange(sample.Roughness) || Vector3.Dot(point, sample.ShadingNormal) <= 0 ||
+                sample.Emission != Vector3.Zero)
+                throw new InvalidOperationException("Invalid foil shading.");
+            return sample;
+        }).ToArray();
+        if (samples.All(s => s.Albedo == first.Albedo) ||
+            samples.All(s => MathF.Abs(s.Roughness - first.Roughness) < 0.01f) ||
+            Vector3.Distance(first.ShadingNormal, -Vector3.UnitZ) < 0.001f)
+            throw new InvalidOperationException("The foil lost a procedural channel.");
+
+        // A half turn around Z leaves this surface point in place but rotates its relief.
+        sphere.Rotate(Vector3.UnitZ, MathF.PI);
+        sphere.Move(Vector3.UnitY);
+        var moved = sphere.GetTextureContext(Vector3.UnitY - Vector3.UnitZ);
+        var result = material.Sample(moved with { UV = new(0.9f, 0.2f) });
+        Equal(first.Roughness, result.Roughness);
+        Equal(0, Vector3.Distance(first.Albedo, result.Albedo));
+        Equal(0, Vector3.Distance(new(-first.ShadingNormal.X, -first.ShadingNormal.Y, first.ShadingNormal.Z),
+            result.ShadingNormal));
+    }
+
     private static void CheckValidation()
     {
+        Reject(() => new MetalFoilMaterial(Vector3.One, scale: float.NaN));
         Reject(() => new GradientTexture(scale: 0));
         Reject(() => new WaveTexture { Offset = new(float.NaN) });
         Reject(() => new NoiseTexture(octaves: 0));

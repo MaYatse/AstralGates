@@ -19,6 +19,10 @@ StbImageSharp. Внешний FFmpeg запускается только при 
 dotnet run -c Release --project AstralGates
 dotnet run -c Release --project AstralGates -- --lxui
 dotnet run -c Release --project AstralGates -- --textures
+dotnet run -c Release --project AstralGates -- --materials
+dotnet run -c Release --project AstralGates -- --materials FrostedGlass
+dotnet run -c Release --project AstralGates -- --gold
+dotnet run -c Release --project AstralGates -- --relay
 dotnet run -c Release --project AstralGates -- --lxui 1280 720
 dotnet run -c Release --project AstralGates -- --lxui-live 320 180
 dotnet run -c Release --project AstralGates -- --console --tiles --buffered --palette=shadows
@@ -50,7 +54,15 @@ dotnet run -c Release --project Checks -- --lxui
 По умолчанию размер кадра 960×540. Можно передать ширину и высоту в пикселях.
 При изменении размера окна картинка масштабируется с сохранением пропорций.
 Режим `--textures` открывает в LXUI галерею из 12 [процедурных текстур](HybridSdfEngine/Textures/README.md).
-Он работает без игрового цикла и глобального перехвата ввода.
+В `--materials` можно сравнить 24 [готовых материала](HybridSdfEngine/Materials/README.md)
+на одинаково освещённых шарах. Для крупного плана укажите имя, например `--materials Copper`.
+Режим `--gold` показывает тот же шар с [сусальным золотом](HybridSdfEngine/Materials/MetalFoilMaterial.cs),
+что и в демосцене, крупным планом в LXUI. Кадр 800×800 использует Realtime и SSAA 4×.
+Эти режимы просмотра работают без игрового цикла и глобального перехвата ввода.
+
+Режим [`--relay`](AstralGates/RelayDemo.cs) запускает анимацию в LXUI без глобального
+перехвата ввода. Один [SdfRelayObject](HybridSdfEngine/SDF/Objects/README.md#фигура-по-функции)
+задаёт медную фигуру, в которой два шара плавно сливаются с кольцом.
 
 `Checks` работает без глобального ввода и FFmpeg. Он сравнивает обычный и
 ускоренный поиск пересечений и теней, проверяет выбор света, карты отражений,
@@ -165,6 +177,11 @@ using (pipeline.PrepareFrame())
 | `Material` | Повторная проверка наличия прозрачных для теней материалов |
 | `Lighting` | Обновление позиций и максимальной мощности в дереве света |
 | Новый состав | Вызов `pipeline.ReplaceScene(builder.Build())` между кадрами |
+
+У всех [встроенных примитивов](HybridSdfEngine/SDF/Objects/README.md) есть локальная
+точка вращения `Pivot`. При вызове `Rotate` она сохраняет мировое положение
+`WorldPivot`, а локальное начало объекта `Position` может перемещаться.
+Задание `Pivot` само по себе не меняет геометрию кадра.
 
 `Membership` обновляет производные данные действующего снимка. Сам состав задаёт
 новый `Scene`. При замене сохраняются настройки рендереров и камера, очищаются

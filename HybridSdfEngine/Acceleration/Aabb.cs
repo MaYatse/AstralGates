@@ -11,6 +11,9 @@ public interface IBoundedObject
 
 public readonly record struct Aabb(Vector3 Min, Vector3 Max)
 {
+    /// <summary>Explicitly bypass BVH pruning for a surface with no known finite envelope.</summary>
+    public static Aabb Unbounded => new(new Vector3(float.NegativeInfinity), new Vector3(float.PositiveInfinity));
+
     private static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
     internal Vector3 Center => Min * 0.5f + Max * 0.5f;
     internal bool IsValid => Finite(Min) && Finite(Max) && Vector3.Min(Min, Max) == Min;

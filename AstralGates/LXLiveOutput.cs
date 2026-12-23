@@ -45,7 +45,8 @@ internal sealed class LXLiveOutput(int width, int height) : IFrameOutput
         await new AstralGatesGame().RunAsync(output, input, token).ConfigureAwait(false);
     }
 
-    internal static void Run(int width, int height, Func<IFrameOutput, CancellationToken, Task> play)
+    internal static void Run(int width, int height, Func<IFrameOutput, CancellationToken, Task> play,
+        string title = "AstralGates · Realtime")
     {
         using var stop = new CancellationTokenSource();
         var output = new LXLiveOutput(width, height);
@@ -53,7 +54,7 @@ internal sealed class LXLiveOutput(int width, int height) : IFrameOutput
         Task game = Task.CompletedTask;
         void Open()
         {
-            Window.Title = "AstralGates · Realtime";
+            Window.Title = title;
             Window.Size = new SizeF(Math.Max(width, 480), Math.Max(height, 270));
             view = new PictureBox(Image.LoadFromRGBA(width, height, output._rgba.Pixels)) { ImageAlignment = Alignment.Zoom };
             view.AddToRoot(Alignment.Fill);

@@ -22,7 +22,25 @@ public sealed class DemoScene
     public Scene Scene { get; }
     public bool IlluminateFloor { get; init; }
 
-    public RenderPipeline CreatePipeline() => new(Scene, new Camera { Position = new(0, 1, -10) });
+    public RenderPipeline CreatePipeline()
+    {
+        var pipeline = new RenderPipeline(Scene, new Camera { Position = new(0, 1, -10) });
+        var studio = new StudioReflections();
+        pipeline.Renderer.SetEnvironmentFor(_sphere, studio);
+        pipeline.RealtimeRenderer.SetEnvironmentFor(_sphere, studio);
+        return pipeline;
+    }
+
+    internal RenderPipeline CreateGoldPreview()
+    {
+        var pipeline = CreatePipeline();
+        var (min, max) = _sphere.GetBounds();
+        // Frame the sphere above the horizon. No floor probe or baked image is needed.
+        pipeline.Camera.SetRotation(0, 0.47f);
+        pipeline.Camera.Position = (min + max) * 0.5f - pipeline.Camera.Forward * ((max.X - min.X) * 1.28f);
+        pipeline.RealtimeRenderer.BackgroundColor = new(0.008f, 0.01f, 0.016f);
+        return pipeline;
+    }
 
     public DemoScene()
     {
@@ -52,6 +70,7 @@ public sealed class DemoScene
         Vector3 position = new(0, 5, -3);
         // Moving receivers share the static floor capture. The floor keeps its own map.
         renderer.BakeProbes([position], [_sphere, _box], resolution, sampleCount);
+        renderer.SetEnvironmentFor(_sphere, new StudioReflections(renderer.Probes?.Nearest(position)));
         foreach (var floor in Scene.Objects.OfType<SdfPlane>())
         {
             // The default floor probe sees a black sky. Use the same nonzero irradiance in both AO comparisons.
@@ -64,12 +83,7 @@ public sealed class DemoScene
     {
         return new(new(0, 2, 0), new(0.5f, 2, .5f))
         {
-            Material = new DielectricMaterial
-            {
-                TransmissionTint = new ConstantTexture<Vector3>(new(0.9f, 1f, 1f)),
-                IndexOfRefraction = new ConstantTexture<float>(1.5f),
-                Roughness = new ConstantTexture<float>(0f)
-            }
+            Material = StandardMaterials.Glass(new(0.9f, 1f, 1f))
         };
     }
 
@@ -86,11 +100,7 @@ public sealed class DemoScene
     {
         return new(new(-3, 2, 1), 1)
         {
-            Material = new PbrMaterial(new Vector3(0.95f, 0.65f, 0.3f))
-            {
-                Metallic = new ConstantTexture<float>(1f),
-                Roughness = new ConstantTexture<float>(0.15f)
-            }
+            Material = StandardMaterials.GoldLeaf()
         };
     }
 

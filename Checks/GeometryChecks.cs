@@ -30,6 +30,7 @@ internal static class GeometryChecks
                 4 => new SdfTriangle(samples.Point(), Vector3.Zero, Vector3.UnitX, Vector3.UnitZ),
                 _ => new SdfTorus(samples.Point(), 1, 0.4f)
             };
+            if (i % 5 < 2) item.Pivot = new(0.65f, -0.5f, 0.2f);
             item.Rotate(samples.Point(), samples.Scalar());
             objects.Add(item);
         }

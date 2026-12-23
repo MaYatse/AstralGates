@@ -14,7 +14,6 @@ public sealed class RealtimeRenderer : RayRendererBase
     private int _maxSecondaryRays = 2, _maxLights = 8, _maxLightSamples = 4;
     private float _reflectionRoughnessLimit = 0.05f;
     private IEnvironmentLight _environment = new ConstantEnvironmentLight(Vector3.Zero);
-    private readonly Dictionary<ISdfObject, IEnvironmentLight> _objectEnvironments = new(ReferenceEqualityComparer.Instance);
 
     public IEnvironmentLight EnvironmentLight
     {
@@ -25,7 +24,6 @@ public sealed class RealtimeRenderer : RayRendererBase
     public override void BindTracer(SceneTracer tracer)
     {
         base.BindTracer(tracer);
-        _objectEnvironments.Clear();
         Probes = null;
     }
 
@@ -66,7 +64,7 @@ public sealed class RealtimeRenderer : RayRendererBase
         RequireReceiver(receiver);
         var captureScene = new Scene(Tracer.Scene.Objects.Where(obj => !ReferenceEquals(obj, receiver)), Tracer.Scene.Lights);
         var environment = CaptureEnvironment(new SceneTracer(captureScene), position, resolution, sampleCount);
-        _objectEnvironments[receiver] = environment;
+        SetEnvironmentFor(receiver, environment);
     }
 
     /// <summary>Capture shared probes of static geometry. Excluded objects are absent from shadows too.</summary>
@@ -82,37 +80,15 @@ public sealed class RealtimeRenderer : RayRendererBase
             new ReflectionProbe(p, CaptureEnvironment(capture, p, resolution, sampleCount))));
     }
 
-    /// <summary>Overrides the distant lighting of one scene object. Change only between frames.</summary>
-    public void SetEnvironmentFor(ISdfObject receiver, IEnvironmentLight environment)
-    {
-        RequireReceiver(receiver);
-        ArgumentNullException.ThrowIfNull(environment);
-        _objectEnvironments[receiver] = environment;
-    }
-
     /// <summary>Returns an object override, or the shared EnvironmentLight when none is configured.</summary>
     public IEnvironmentLight GetEnvironmentFor(ISdfObject receiver)
     {
         ArgumentNullException.ThrowIfNull(receiver);
-        return _objectEnvironments.TryGetValue(receiver, out var environment) ? environment : EnvironmentLight;
+        return ObjectEnvironment(receiver) ?? EnvironmentLight;
     }
 
     public IEnvironmentLight GetEnvironmentFor(ISdfObject receiver, Vector3 point)
-        => _objectEnvironments.TryGetValue(receiver, out var map)
-            ? map : Probes?.Nearest(point) ?? EnvironmentLight;
-
-    public bool ClearEnvironmentFor(ISdfObject receiver)
-    {
-        ArgumentNullException.ThrowIfNull(receiver);
-        return _objectEnvironments.Remove(receiver);
-    }
-
-    private void RequireReceiver(ISdfObject receiver)
-    {
-        ArgumentNullException.ThrowIfNull(receiver);
-        if (!Tracer.Scene.Objects.Any(obj => ReferenceEquals(obj, receiver)))
-            throw new ArgumentException("The environment receiver must belong to this scene.", nameof(receiver));
-    }
+        => ObjectEnvironment(receiver) ?? Probes?.Nearest(point) ?? EnvironmentLight;
 
     private PrefilteredEnvironmentMap CaptureEnvironment(SceneTracer tracer, Vector3 position, int resolution, int sampleCount)
     {

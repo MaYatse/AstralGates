@@ -32,4 +32,7 @@ Console.WriteLine("Independent game: RGBA preview, scaling, device and scene rep
 
 await PipelineChecks.RunAsync(timeout.Token);
 
+PivotChecks.Run();
+RelayChecks.Run();
 TextureChecks.Run();
+MaterialPresetChecks.Run();

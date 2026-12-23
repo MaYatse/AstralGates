@@ -1,11 +1,11 @@
 using System.Numerics;
 using HybridSdfEngine.Materials;
 using HybridSdfEngine.Materials.Scattering;
+using HybridSdfEngine.Render.Environment;
 using HybridSdfEngine.SDF;
 using HybridSdfEngine.SDF.Light;
 using HybridSdfEngine.SDF.Objects;
 using HybridSdfEngine.SDF.Tracing;
-using HybridSdfEngine.Render.Environment;
 
 namespace HybridSdfEngine.Render;
 
@@ -17,6 +17,7 @@ public abstract class RayRendererBase : IRayRenderer
     private int _shadowMaxSteps = 256, _maxSteps = 1000, _maxBounces = 6, _maxShadowIntersections = 32;
     private Vector3 _backgroundColor;
 
+    private readonly Dictionary<ISdfObject, IEnvironmentLight> _objectEnvironments = new(ReferenceEqualityComparer.Instance);
     private readonly DirectLightingEvaluator _lighting;
 
     public SceneTracer Tracer { get; private set; }
@@ -27,7 +28,32 @@ public abstract class RayRendererBase : IRayRenderer
         ArgumentNullException.ThrowIfNull(tracer);
         if (Tracer.InFrame || tracer.InFrame) throw new InvalidOperationException("Finish rendering before rebinding.");
         Tracer = tracer;
+        _objectEnvironments.Clear();
     }
+
+    /// <summary>Overrides the distant lighting of one scene object. Change only between frames.</summary>
+    public void SetEnvironmentFor(ISdfObject receiver, IEnvironmentLight environment)
+    {
+        RequireReceiver(receiver);
+        ArgumentNullException.ThrowIfNull(environment);
+        _objectEnvironments[receiver] = environment;
+    }
+
+    public bool ClearEnvironmentFor(ISdfObject receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        return _objectEnvironments.Remove(receiver);
+    }
+
+    protected void RequireReceiver(ISdfObject receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        if (!Tracer.Scene.Objects.Any(obj => ReferenceEquals(obj, receiver)))
+            throw new ArgumentException("The environment receiver must belong to this scene.", nameof(receiver));
+    }
+
+    protected IEnvironmentLight? ObjectEnvironment(ISdfObject receiver) =>
+        _objectEnvironments.TryGetValue(receiver, out var map) ? map : null;
 
     public bool ShadowsEnabled { get; set; } = true;
     public bool TransparentShadowsEnabled { get; set; } = true;
