@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using HybridSdfEngine.Materials;
 using HybridSdfEngine.Materials.Scattering;
@@ -79,7 +80,19 @@ internal sealed class DirectLightingEvaluator(RayRendererBase renderer)
         };
         if (ray.Finite) ray.Target = point + light.DirectionToLight * light.Distance;
         if (!AimAtLight(ref ray)) return Vector3.One;
-        _renderer.Tracer.Counters?.Shadow();
+        var counters = _renderer.Tracer.Counters;
+        if (counters == null) return TraceShadow(ref ray, transparent);
+        var worker = counters.Local;
+        worker.Shadows++;
+        if (!counters.MeasureTimings) return TraceShadow(ref ray, transparent);
+        long start = Stopwatch.GetTimestamp();
+        var visibility = TraceShadow(ref ray, transparent);
+        worker.ShadowTicks += Stopwatch.GetTimestamp() - start;
+        return visibility;
+    }
+
+    private Vector3 TraceShadow(ref ShadowRay ray, bool transparent)
+    {
         if (!transparent)
             return _renderer.Tracer.OccludedNormalized(ray.Origin, ray.Direction, ray.Remaining, _renderer.ShadowMaxSteps) ? Vector3.Zero : Vector3.One;
         return TraceTransmission(ref ray);
@@ -102,9 +115,13 @@ internal sealed class DirectLightingEvaluator(RayRendererBase renderer)
         for (int boundary = 0; boundary < _renderer.MaxShadowIntersections; boundary++)
         {
             var hit = _renderer.Tracer.Trace(ray.Origin, ray.Direction, ray.Remaining, _renderer.ShadowMaxSteps);
-            if (hit.StepLimitReached) return Vector3.Zero;
+            if (hit.StepLimitReached)
+            {
+                if (_renderer.Tracer.Counters is { } counters) counters.Local.ShadowLimits++;
+                return Vector3.Zero;
+            }
             if (!hit.Hit || hit.Dist >= ray.Remaining) return transmission;
-            MaterialSample surface = RayRendererBase.Surface(hit.ClosestObject!, hit.CollisionPoint, out Vector3 boundaryNormal);
+            MaterialSample surface = RayRendererBase.Surface(hit.ClosestObject!, hit.CollisionPoint, out Vector3 boundaryNormal, _renderer.Tracer.Counters);
             var context = BsdfContext.Create(surface, boundaryNormal, -ray.Direction, _renderer.OutsideIor);
             transmission *= surface.Bsdf.ShadowTransmittance(surface, context);
             if (transmission == Vector3.Zero) return Vector3.Zero;

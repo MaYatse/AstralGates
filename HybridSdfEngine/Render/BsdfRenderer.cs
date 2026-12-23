@@ -64,14 +64,13 @@ public class BsdfRenderer : RayRendererBase
         guide = default;
         for (int bounce = 0; bounce <= MaxBounces; bounce++)
         {
-            Tracer.Counters?.Ray(bounce == 0);
-            var hit = Tracer.Trace(path.Origin, path.Direction, MaxDistance, MaxSteps);
+            var hit = TraceRay(path.Origin, path.Direction, bounce == 0);
             if (!hit.Hit)
             {
                 radiance += path.Throughput * (hit.StepLimitReached ? Vector3.Zero : MissRadiance(path));
                 break;
             }
-            MaterialSample surface = Surface(hit.ClosestObject!, hit.CollisionPoint, out Vector3 normal);
+            MaterialSample surface = Surface(hit.ClosestObject!, hit.CollisionPoint, out Vector3 normal, Tracer.Counters);
             IBsdf bsdf = surface.Bsdf;
             var context = BoundaryContext(surface, normal, path, iors);
             Vector3 localRadiance = surface.Emission + DirectLighting(surface, context, hit.CollisionPoint, transparentShadows);

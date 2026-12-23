@@ -77,8 +77,9 @@ public sealed partial class SceneTracer
         return order < 0 || (order == 0 && index < current);
     }
 
-    private struct RayQuery(Vector3 origin, Vector3 direction, float limit, bool shadow)
+    private struct RayQuery(Vector3 origin, Vector3 direction, float limit, bool shadow, TraceCounters.Worker? worker)
     {
+        public readonly TraceCounters.Worker? Stats = worker;
         public readonly Vector3 Origin = origin, Direction = direction, Inverse = Vector3.One / direction;
         public float Limit = limit;
         public int Index = int.MaxValue;
@@ -87,6 +88,7 @@ public sealed partial class SceneTracer
 
         public bool Test(IRayIntersectable obj, int index)
         {
+            if (Stats != null) Stats.Analytic++;
             if (!obj.TryIntersect(Origin, Direction, Limit, out float t)) return false;
             if (shadow) return t < Limit;
             if (IsCloser(t, index, Limit, Index))
@@ -100,6 +102,7 @@ public sealed partial class SceneTracer
 
     private bool VisitRays(Bvh tree, int id, ref RayQuery query)
     {
+        if (query.Stats != null) query.Stats.Nodes++;
         ref readonly var node = ref tree[id];
         if (node.Leaf)
         {
@@ -127,14 +130,16 @@ public sealed partial class SceneTracer
         return tree.Active && query.Entry(tree[0].Bounds) <= query.Limit && VisitRays(tree, 0, ref query);
     }
 
-    private struct Nearest(Vector3 point)
+    private struct Nearest(Vector3 point, TraceCounters.Worker? worker)
     {
+        public readonly TraceCounters.Worker? Stats = worker;
         public readonly Vector3 Point = point;
         public float Distance = float.PositiveInfinity;
         public int Index = int.MaxValue;
 
         public void Test(ISdfObject obj, int index)
         {
+            if (Stats != null) Stats.Fields++;
             float d = MathF.Abs(obj.DistanceTo(Point));
             if (IsCloser(d, index, Distance, Index))
             {
@@ -146,6 +151,7 @@ public sealed partial class SceneTracer
 
     private void VisitDistances(Bvh tree, int id, ref Nearest best)
     {
+        if (best.Stats != null) best.Stats.Nodes++;
         ref readonly var node = ref tree[id];
         if (node.Leaf)
         {
@@ -163,9 +169,9 @@ public sealed partial class SceneTracer
         if (far <= best.Distance * best.Distance) VisitDistances(tree, b, ref best);
     }
 
-    private (float, ISdfObject?) NearestInTree(Bvh tree, Vector3 point)
+    private (float, ISdfObject?) NearestInTree(Bvh tree, Vector3 point, TraceCounters.Worker? worker)
     {
-        var best = new Nearest(point);
+        var best = new Nearest(point, worker);
         foreach (int i in tree.Unbounded) best.Test(_marchObjects[i], i);
         if (tree.Active) VisitDistances(tree, 0, ref best);
         return (best.Distance, best.Index == int.MaxValue ? null : _marchObjects[best.Index]);

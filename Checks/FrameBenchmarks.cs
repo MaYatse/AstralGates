@@ -5,7 +5,7 @@ using HybridSdfEngine.SDF.Tracing;
 
 namespace AstralGates.Checks;
 
-internal static class FrameBenchmarks
+internal static partial class FrameBenchmarks
 {
     private const int Warmup = 24, Frames = 120;
 

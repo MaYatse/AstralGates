@@ -12,7 +12,11 @@ public abstract class SdfPrimitive(Vector3 position) : SdfObject(position)
     public override TextureContext GetTextureContext(Vector3 point)
     {
         Vector3 local = ToLocalPoint(point);
-        Vector3 localNormal = LocalNormal(local);
+        return CreateTextureContext(point, local, LocalNormal(local));
+    }
+
+    protected TextureContext CreateTextureContext(Vector3 point, Vector3 local, Vector3 localNormal)
+    {
         Vector3 normal = ToWorldDirection(localNormal);
         Vector3 localTangent = LocalTangent(local, localNormal);
         Vector3 tangent = ToWorldDirection(localTangent);

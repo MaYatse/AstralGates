@@ -1,4 +1,6 @@
 using HybridSdfEngine.Acceleration;
+using HybridSdfEngine.SDF.Tracing;
+using HybridSdfEngine.Textures;
 using System.Numerics;
 
 namespace HybridSdfEngine.SDF.Objects;
@@ -103,7 +105,18 @@ public sealed class SdfRelayObject : SdfPrimitive, IBoundedObject
         return distance;
     }
 
-    protected override Vector3 LocalNormal(Vector3 point)
+    internal TextureContext SampleContext(Vector3 point, TraceCounters.Worker stats)
+    {
+        var local = ToLocalPoint(point);
+        return CreateTextureContext(point, local, LocalNormal(local, stats));
+    }
+
+    internal Vector3 SampleNormal(Vector3 point, TraceCounters.Worker stats) =>
+        ToWorldDirection(LocalNormal(ToLocalPoint(point), stats));
+
+    protected override Vector3 LocalNormal(Vector3 point) => LocalNormal(point, null);
+
+    private Vector3 LocalNormal(Vector3 point, TraceCounters.Worker? stats)
     {
         if (NormalFunction is { } normal)
         {
@@ -111,6 +124,7 @@ public sealed class SdfRelayObject : SdfPrimitive, IBoundedObject
             if (TryNormalize(supplied, out var unit)) return unit;
         }
 
+        if (stats != null) stats.NormalFields += 6;
         var x = Vector3.UnitX * NormalEpsilon;
         var y = Vector3.UnitY * NormalEpsilon;
         var z = Vector3.UnitZ * NormalEpsilon;

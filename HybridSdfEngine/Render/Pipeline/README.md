@@ -68,6 +68,31 @@ await frames.RenderToAsync(settings, output, SceneChanges.All);
 `FrameRenderer.LastPasses` или `FrameBudget.LastPasses`. Общие буферы могут
 учитываться в нескольких проходах. [Замеры и проверки](../../../Checks/README.md).
 
+## Карта шагов SDF
+
+[Профиль диагностики](SdfStepsPass.cs) заменяет первый проход. Он трассирует один
+луч через центр пикселя с текущими лимитами расстояния и шагов встроенного
+рендерера. Материалы, тени и вторичные лучи в этом режиме не рассчитываются.
+
+```csharp
+var profile = new RenderProfileBuilder()
+    .Replace("Trace", new SdfStepsPass())
+    .Build();
+var frames = new FrameRenderer(pipeline, profile);
+await frames.RenderToAsync(new RenderSettings(), output, SceneChanges.All);
+```
+
+Чёрный означает ноль шагов. От синего через зелёный и жёлтый к красному растёт
+число шагов по логарифмической шкале. Пурпурный показывает исчерпание лимита.
+Цвет обозначает стоимость поиска по полю даже для луча, попавшего в фон.
+Для сравнения участков используйте одинаковый `MaxSteps`. Один шаг может
+содержать несколько вызовов поля. Их количество и цену теней можно посмотреть
+в [отчёте по кадрам](../../../Checks/README.md#сравнение-профилей-и-сцен).
+
+```powershell
+dotnet run -c Release --project AstralGates -- --relay --steps
+```
+
 ## Встроенные эффекты
 
 [Затенение](ScreenSpaceOcclusion.cs) подключается перед `Gamma` в профиле Realtime.

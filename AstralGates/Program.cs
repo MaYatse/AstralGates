@@ -17,14 +17,14 @@ internal static class Program
     };
 
     private const string Usage = $"""
-        Usage: AstralGates [--console [options] | --relay | --materials [name] | --textures | --gold | --lxui [width height] | --lxui-live [width height] | {GifRenderCommand.Usage}]
+        Usage: AstralGates [--console [options] | --relay [--steps] | --materials [name] | --textures | --gold | --lxui [width height] | --lxui-live [width height] | {GifRenderCommand.Usage}]
           --console               Interactive terminal (default, F1 camera, F2 menu, F9 stats, F10 overlay)
                                   Use arrows to navigate, Enter to change a setting, Esc to close
                                   Profiles: --depth, --ambient (lit floor), --ao or --ao-half (lit floor with AO)
                                   Output: --tiles, --threshold, --buffered
                                   Color: --palette=shadows|rgb555|rgb666|bayer4|bayer8 (default exact)
                                   --quantize is an alias for --palette=rgb555. F2 > Output compares colors.
-          --relay                 Animate a function-defined SDF in LXUI
+          --relay [--steps]       Animate a function-defined SDF or show the primary SDF step count in LXUI
           --materials [name]      Compare standard materials or inspect one, e.g. --materials Marble
           --textures              Preview procedural textures in LXUI
           --gold                  Inspect the demo sphere's procedural gold leaf in LXUI
@@ -47,6 +47,14 @@ internal static class Program
                 {
                     GetPalette = () => game.OutputPalette
                 });
+                return 0;
+            case ["--relay", "--steps"]:
+                LXLiveOutput.Run(480, 300, static (output, token) =>
+                {
+                    var demo = new RelayDemo();
+                    demo.ShowSteps();
+                    return demo.RunAsync(output, cancellationToken: token);
+                }, "AstralGates · SDF Steps");
                 return 0;
             case ["--relay"]:
                 LXLiveOutput.Run(480, 300, static (output, token) =>

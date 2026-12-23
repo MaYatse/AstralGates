@@ -93,18 +93,27 @@ public sealed partial class SceneTracer
             if (distance < epsilon) return true;
             traveled += distance;
         }
-        return traveled < maxDistance;
+        bool exhausted = traveled < maxDistance;
+        if (exhausted && Counters is { } counters)
+        {
+            var worker = counters.Local;
+            worker.Limits++;
+            worker.ShadowLimits++;
+        }
+        return exhausted;
     }
 
     private bool OccludedAnalytic(Vector3 origin, Vector3 direction, float maxDistance)
     {
         if (InFrame && _analyticTree is { } tree)
         {
-            var query = new RayQuery(origin, direction, maxDistance, shadow: true);
+            var query = new RayQuery(origin, direction, maxDistance, shadow: true, Counters?.Local);
             return IntersectTree(tree, ref query);
         }
+        var worker = Counters?.Local;
         foreach (var obj in _analyticObjects)
         {
+            if (worker != null) worker.Analytic++;
             if (obj.TryIntersect(origin, direction, maxDistance, out float distance) && distance < maxDistance)
                 return true;
         }
@@ -128,15 +137,17 @@ public sealed partial class SceneTracer
     {
         if (InFrame && _analyticTree is { } tree)
         {
-            var query = new RayQuery(origin, direction, maxDistance, shadow: false);
+            var query = new RayQuery(origin, direction, maxDistance, shadow: false, Counters?.Local);
             IntersectTree(tree, ref query);
             return new(query.Limit, origin + direction * query.Limit,
                 query.Index == int.MaxValue ? null : _analyticObjects[query.Index]);
         }
         float closestDistance = maxDistance;
         ISdfObject? closestObject = null;
+        var worker = Counters?.Local;
         foreach (var obj in _analyticObjects)
         {
+            if (worker != null) worker.Analytic++;
             if (obj.TryIntersect(origin, direction, closestDistance, out float distance)
                 && (closestObject is null || distance < closestDistance))
             {
@@ -157,21 +168,24 @@ public sealed partial class SceneTracer
             var (nearestDistance, nearestObject) = FindNearestSdfSurface(point);
 
             if (nearestDistance < epsilon)
-                return new(traveled, point, nearestObject);
+                return new(traveled, point, nearestObject) { SdfSteps = step + 1 };
             if (nearestDistance > analyticHit.Dist - traveled || traveled >= analyticHit.Dist)
-                return analyticHit;
+                return analyticHit with { SdfSteps = step + 1 };
 
             traveled += nearestDistance;
         }
 
         // Reaching the step budget does not prove an analytic hit behind the SDF is visible.
-        return new(traveled, origin + direction * traveled, null) { StepLimitReached = true };
+        if (Counters is { } counters) counters.Local.Limits++;
+        return new(traveled, origin + direction * traveled, null) { StepLimitReached = true, SdfSteps = maxSteps };
     }
 
     private (float Distance, ISdfObject? Object) FindNearestSdfSurface(Vector3 point)
     {
-        Counters?.Step();
-        if (InFrame && _marchTree is { } tree) return NearestInTree(tree, point);
+        var worker = Counters?.Local;
+        if (worker != null) worker.Steps++;
+        if (InFrame && _marchTree is { } tree) return NearestInTree(tree, point, worker);
+        if (worker != null) worker.Fields += _marchObjects.Length;
         float nearestDistance = float.PositiveInfinity;
         ISdfObject? nearestObject = null;
         foreach (var obj in _marchObjects)

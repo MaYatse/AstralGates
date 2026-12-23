@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using HybridSdfEngine.Materials;
 using HybridSdfEngine.Materials.Scattering;
@@ -97,16 +98,34 @@ public abstract class RayRendererBase : IRayRenderer
 
     protected bool HasTransmissiveSurfaces() => Tracer.HasTransmission;
 
-    protected internal static MaterialSample Surface(ISdfObject obj, Vector3 point, out Vector3 normal)
+    internal MarchResult TraceRay(Vector3 origin, Vector3 direction, bool primary)
     {
+        var counters = Tracer.Counters;
+        counters?.Ray(primary);
+        if (counters?.MeasureTimings != true)
+            return Tracer.Trace(origin, direction, MaxDistance, MaxSteps);
+        long start = Stopwatch.GetTimestamp();
+        var hit = Tracer.Trace(origin, direction, MaxDistance, MaxSteps);
+        counters.Local.IntersectionTicks += Stopwatch.GetTimestamp() - start;
+        return hit;
+    }
+
+    protected internal static MaterialSample Surface(ISdfObject obj, Vector3 point, out Vector3 normal) =>
+        Surface(obj, point, out normal, null);
+
+    internal static MaterialSample Surface(ISdfObject obj, Vector3 point, out Vector3 normal, TraceCounters? counters)
+    {
+        var relay = counters != null ? obj as SdfRelayObject : null;
         if (obj.Material is { } material)
         {
-            var context = obj.GetTextureContext(point);
+            var context = relay == null ? obj.GetTextureContext(point) : relay.SampleContext(point, counters!.Local);
             normal = context.GeometricNormal;
+            long start = counters?.MeasureTimings == true ? Stopwatch.GetTimestamp() : 0;
             MaterialSample sample = material.Sample(context);
+            if (start != 0) counters!.Local.MaterialTicks += Stopwatch.GetTimestamp() - start;
             return sample with { Bsdf = sample.Bsdf ?? LambertianBsdf.Instance };
         }
-        normal = obj.GetNormal(point);
+        normal = relay == null ? obj.GetNormal(point) : relay.SampleNormal(point, counters!.Local);
         return new(Vector3.One, Vector3.Zero, normal);
     }
 

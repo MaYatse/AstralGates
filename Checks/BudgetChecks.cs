@@ -8,6 +8,7 @@ internal static class BudgetChecks
     internal static void Run()
     {
         CheckPolicy();
+        CheckDecisionLog();
         CheckWindow();
         CheckQueue();
         CheckCadence();
@@ -49,6 +50,24 @@ internal static class BudgetChecks
         settings.Progressive = true;
         Repeat(settings, cpu, 12);
         if (settings.ScalePercent != 95) throw new InvalidOperationException("Accumulation changed resolution.");
+    }
+
+    private static void CheckDecisionLog()
+    {
+        var settings = new RenderSettings { AntiAliasing = AntiAliasing.Adaptive, AutoScale = true };
+        var cpu = new FrameCost(1, 0, 18, new(1, 0, 12), 20);
+        var budget = settings.Budget;
+        Repeat(settings, cpu, 4);
+        if (budget.LastDecision != BudgetDecision.ReducePass || budget.DecisionPass != "$adaptive")
+            throw new InvalidOperationException("Missing adaptive trial.");
+        Repeat(settings, cpu, 4);
+        if (budget.LastDecision != BudgetDecision.TrialReverted || budget.AdaptivePercent != 10)
+            throw new InvalidOperationException("Missing adaptive rollback.");
+        Repeat(settings, new FrameCost(1, 0, 1, new(1, 20, 12), 23), 4);
+        if (budget.LastDecision != BudgetDecision.SlowOutput || budget.DecisionPass != null)
+            throw new InvalidOperationException("Unexpected control for slow output.");
+        settings.AutoScale = false;
+        if (budget.LastDecision != BudgetDecision.None) throw new InvalidOperationException("Stale decision.");
     }
 
     private static void CheckWindow()

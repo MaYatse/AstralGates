@@ -68,6 +68,8 @@ public sealed partial class FrameBudget
     {
         var name = MostExpensive(adaptive);
         if (name == null) return false;
+        LastDecision = BudgetDecision.ReducePass;
+        DecisionPass = name;
         _steps.Push(name);
         Change(name, 1);
         _baseline = renderMs;
@@ -81,8 +83,13 @@ public sealed partial class FrameBudget
     {
         if (_trialFrames == 0) return false;
         _trialMs += renderMs;
-        if (--_trialFrames != 0 || _trialMs < _baseline * DownFrames) return false;
-        _ineffective.Add(_steps.Peek());
+        DecisionPass = _steps.Peek();
+        LastDecision = BudgetDecision.TrialRunning;
+        if (--_trialFrames != 0) return false;
+        LastDecision = BudgetDecision.TrialKept;
+        if (_trialMs < _baseline * DownFrames) return false;
+        LastDecision = BudgetDecision.TrialReverted;
+        _ineffective.Add(DecisionPass);
         RestorePass();
         ClearStreaks();
         return true;

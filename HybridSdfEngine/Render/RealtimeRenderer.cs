@@ -131,14 +131,13 @@ public sealed class RealtimeRenderer : RayRendererBase
         bool captureGuide, out RaySample sample)
     {
         sample = default;
-        Tracer.Counters?.Ray(ray.Depth == 0);
-        MarchResult hit = Tracer.Trace(ray.Origin, ray.Direction, MaxDistance, MaxSteps);
+        MarchResult hit = TraceRay(ray.Origin, ray.Direction, ray.Depth == 0);
         if (!hit.Hit)
         {
             if (hit.StepLimitReached || ray.Medium > 0) return Vector3.Zero;
             return ray.MissEnvironment?.SampleSpecular(ray.Direction, 0) ?? BackgroundColor;
         }
-        MaterialSample surface = Surface(hit.ClosestObject!, hit.CollisionPoint, out Vector3 geometricNormal);
+        MaterialSample surface = Surface(hit.ClosestObject!, hit.CollisionPoint, out Vector3 geometricNormal, Tracer.Counters);
         var context = CreateContext(surface, geometricNormal, ray, media);
         Vector3 local = surface.Emission + DirectLighting(surface, context, hit.CollisionPoint, transparentShadows, MaxLightSamples, MaxLights);
         Vector3 ambient = Vector3.Zero;

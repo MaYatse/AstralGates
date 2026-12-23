@@ -34,5 +34,6 @@ await PipelineChecks.RunAsync(timeout.Token);
 
 PivotChecks.Run();
 RelayChecks.Run();
+TraceChecks.Run();
 TextureChecks.Run();
 MaterialPresetChecks.Run();

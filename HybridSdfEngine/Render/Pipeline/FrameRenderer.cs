@@ -24,12 +24,15 @@ public sealed class FrameRenderer : IFramePipeline
     public FrameRenderer(RenderPipeline pipeline, RenderProfile? profile = null)
     {
         _pipeline = pipeline ?? throw new ArgumentNullException(nameof(pipeline));
-        _context = new FrameContext(pipeline.Camera);
+        _context = new FrameContext(pipeline);
         _profile = profile ?? new RenderProfileBuilder().Build();
         _metrics = new PassMetrics[_profile.Passes.Count];
         Shader = new Shader(1, 1, pipeline.RenderPixel, pipeline.RenderSample);
         _pipeline.SetFactory(_profile.RendererFactory);
     }
+
+    /// <summary>Display RGB before resizing and overlays. Read between frames, valid until the next render.</summary>
+    public ReadOnlyMemory<Vector3> LastImage => _scene;
 
     public IReadOnlyList<PassMetrics> LastPasses => _metrics;
     public RenderProfile Profile => _profile;

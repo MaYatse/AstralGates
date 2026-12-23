@@ -23,6 +23,7 @@ dotnet run -c Release --project AstralGates -- --materials
 dotnet run -c Release --project AstralGates -- --materials FrostedGlass
 dotnet run -c Release --project AstralGates -- --gold
 dotnet run -c Release --project AstralGates -- --relay
+dotnet run -c Release --project AstralGates -- --relay --steps
 dotnet run -c Release --project AstralGates -- --lxui 1280 720
 dotnet run -c Release --project AstralGates -- --lxui-live 320 180
 dotnet run -c Release --project AstralGates -- --console --tiles --buffered --palette=shadows
@@ -33,6 +34,7 @@ dotnet run -c Release --project AstralGates -- --help
 dotnet run -c Release --project EngineChecks
 dotnet run -c Release --project Checks
 dotnet run -c Release --project Checks -- --bench
+dotnet run -c Release --project Checks -- --compare
 dotnet run -c Release --project Checks -- --frames
 dotnet run -c Release --project Checks -- --terminal
 dotnet run -c Release --project Checks -- --colors
@@ -63,6 +65,7 @@ dotnet run -c Release --project Checks -- --lxui
 Режим [`--relay`](AstralGates/RelayDemo.cs) запускает анимацию в LXUI без глобального
 перехвата ввода. Один [SdfRelayObject](HybridSdfEngine/SDF/Objects/README.md#фигура-по-функции)
 задаёт медную фигуру, в которой два шара плавно сливаются с кольцом.
+Режим `--relay --steps` показывает [карту шагов SDF](HybridSdfEngine/Render/Pipeline/README.md#карта-шагов-sdf).
 
 `Checks` работает без глобального ввода и FFmpeg. Он сравнивает обычный и
 ускоренный поиск пересечений и теней, проверяет выбор света, карты отражений,
@@ -75,6 +78,8 @@ dotnet run -c Release --project Checks -- --lxui
 обновление границ. Отдельный тест рендерит сцену из 64 сфер в Realtime,
 проверяет точное совпадение RGB и выводит медиану 15 серий по шесть кадров.
 Затем `--bench` замеряет весь кадр демосцены с кодированием ANSI и записью в пустой поток.
+`--compare` сравнивает пять профилей при 60 Гц без окна и записывает
+[таблицу и журнал кадров](Checks/README.md#сравнение-профилей-и-сцен).
 Для сравнения терминала и окна служат `--terminal` и `--lxui`, для сверки пикселей между версиями
 служит `--frames`. [Сценарии, метрики и результаты](Checks/README.md) описаны отдельно.
 В приложении F9 показывает P95, превышения бюджета, пропуски и время этапов кадра.

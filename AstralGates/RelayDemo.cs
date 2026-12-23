@@ -28,6 +28,12 @@ internal sealed class RelayDemo : Game
         Shape.Rotate(Vector3.UnitZ, -0.17f);
     }
 
+    internal void ShowSteps()
+    {
+        if (Frames is FrameRenderer renderer)
+            renderer.SetProfile(new RenderProfileBuilder().Replace("Trace", new SdfStepsPass()).Build());
+    }
+
     protected override SceneChanges Update(GameTime time)
     {
         Shape.Time = (float)time.TotalSeconds;

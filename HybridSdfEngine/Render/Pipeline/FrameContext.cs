@@ -7,16 +7,16 @@ namespace HybridSdfEngine.Render;
 public sealed class FrameContext
 {
     private Vector3[] _work = [];
-    private readonly Camera _camera;
+    internal RenderPipeline Pipeline { get; }
 
-    internal FrameContext(Camera camera) => _camera = camera;
+    internal FrameContext(RenderPipeline pipeline) => Pipeline = pipeline;
 
     /// <summary>Camera-relative hit point. Depth stores the distance along a unit primary ray.</summary>
     public Vector3 PositionAt(int x, int y)
     {
         float u = (x + 0.5f - Width * 0.5f) / Height;
         float v = (Height * 0.5f - y - 0.5f) / Height;
-        return _camera.GetRayDirection(new Vector2(u, v)) * Surface[y * Width + x].Depth;
+        return Pipeline.Camera.GetRayDirection(new Vector2(u, v)) * Surface[y * Width + x].Depth;
     }
     private readonly Dictionary<string, Vector3[]> _histories = new();
     public int Width { get; private set; }

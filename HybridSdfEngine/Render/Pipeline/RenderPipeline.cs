@@ -60,7 +60,7 @@ public class RenderPipeline
     public Vector3 ShDr(Vector2 fragCord, Vector2 resolution) => RenderPixel(fragCord, resolution);
     public RaySample ShDrSample(Vector2 fragCord, Vector2 resolution) => RenderSample(fragCord, resolution);
 
-    private Vector3 GetRayDirection(Vector2 pixel, Vector2 resolution)
+    internal Vector3 GetRayDirection(Vector2 pixel, Vector2 resolution)
     {
         var uv = (pixel + new Vector2(0.5f) - resolution * 0.5f) / resolution.Y;
         uv.Y = -uv.Y;

@@ -1,5 +1,10 @@
 using AstralGates.Checks;
 
+if (args.Contains("--compare"))
+{
+    await FrameBenchmarks.CompareAsync(args.Contains("--quick"), args.Contains("--free"));
+    return;
+}
 if (args.Contains("--terminal"))
 {
     await FrameBenchmarks.TerminalAsync(args.Contains("--colors"));
